@@ -368,6 +368,17 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
 .item.empty { opacity: .35; }
 .hint { font-size: 11px; color: var(--muted); margin-top: 6px; letter-spacing: .5px; }
 
+/* grenade wheel (hold G) */
+#nadeWheel { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+#nadeWheel::before { content: ''; position: absolute; left: -230px; top: -230px; width: 460px; height: 460px; border-radius: 50%; background: radial-gradient(circle, rgba(6,10,15,0.55) 40%, rgba(6,10,15,0.85) 70%); border: 1px solid var(--line-2); }
+.nw-opt { position: absolute; left: -65px; top: -55px; width: 130px; height: 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transform: rotate(var(--a)) translateX(150px) rotate(calc(-1 * var(--a))); background: rgba(6,10,15,0.85); border: 1px solid var(--line-2); clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); transition: background .1s, border-color .1s; }
+.nw-opt i { width: 26px; height: 26px; border-radius: 50%; box-shadow: 0 0 12px currentColor; }
+.nw-opt b { font-size: 14px; } .nw-opt span { font: 700 18px var(--mono); color: var(--accent); }
+.nw-opt.sel { background: rgba(41,230,255,0.2); border-color: var(--accent); }
+.nw-opt.empty { opacity: .4; } .nw-opt.empty span { color: var(--danger); }
+.nw-center { position: absolute; left: -60px; top: -32px; width: 120px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.nw-center small { font-size: 11px; color: var(--muted); } .nw-center b { font-size: 14px; color: var(--accent); }
+#nadeHint { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); padding: 6px 14px; font-size: 14px; background: rgba(6,10,15,0.75); border-left: 2px solid #ff6a3a; }
 /* center prompts */
 #prog { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); width: 300px; text-align: center; }
 #prog .bar { height: 6px; clip-path: none; } #progFill { background: var(--accent); } #progText { font-size: 14px; margin-top: 6px; text-shadow: 0 1px 3px #000; }
@@ -424,6 +435,8 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
   <div id="drone" style="display:none">✚ Heal Drone ทำงาน</div>
   <div id="sky" style="display:none"><b>กำลังกระโดดร่ม</b><span id="skyAlt"></span><br><span>ก้มหน้า = ดิ่งเร็ว · มองตรง = ร่อนไกล · WASD บังคับทิศ</span></div>
   <div id="prompt" style="display:none"></div>
+  <div id="nadeWheel" style="display:none"></div>
+  <div id="nadeHint" style="display:none"></div>
   <div id="prog" style="display:none"><div class="bar"><div class="fill" id="progFill"></div></div><div id="progText"></div></div>
   <div id="bl">
     <div id="abil">
@@ -443,7 +456,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
     <div id="wclass"></div>
     <div><span id="ammo">0</span> <span id="ammoMax"></span></div>
     <div id="inv"></div>
-    <div class="hint"><kbd>G</kbd> ระเบิด · <kbd>T</kbd> ควัน · <kbd>4</kbd> ฮีล · <kbd>C</kbd> ดูปืน · <kbd>Tab</kbd> กระเป๋า</div>
+    <div class="hint"><kbd>G</kbd> ระเบิด (ค้าง = เลือก) · <kbd>4</kbd> ฮีล · <kbd>C</kbd> ดูปืน · <kbd>Tab</kbd> กระเป๋า</div>
   </div>
   <div id="speed"></div>
   <div id="clickLock">คลิกที่จอเพื่อควบคุม</div>
@@ -587,7 +600,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
         <div class="krow"><span><kbd>Space</kbd></span><span>กระโดด · กระโดดใส่กำแพงแล้วกด W ค้าง = ปีน</span></div>
         <div class="krow"><span><kbd>Ctrl</kbd></span><span>ย่อ · กดตอนวิ่ง = สไลด์</span></div>
         <div class="krow"><span><kbd>C</kbd></span><span>ดูอาวุธ (Inspect) · ไม่ถือปืน = ดูมือ</span></div>
-        <div class="krow"><span><kbd>G</kbd> <kbd>T</kbd></span><span>ขว้างระเบิด (Frag) / ระเบิดควัน (Smoke) · หาได้ตามพื้น</span></div>
+        <div class="krow wide"><span><kbd>G</kbd></span><span>แตะ = หยิบระเบิดขึ้นมาถือ · กดค้าง = วงล้อเลือกระเบิด (ชี้เมาส์ แล้วปล่อย G) · ถือแล้ว: กดค้างคลิกซ้าย = ง้างพร้อมเส้นวิถี · ปล่อย = ขว้าง · คลิกขวาระหว่างง้าง = ยกเลิก</span></div>
         <div class="krow"><span><kbd>LMB</kbd> <kbd>RMB</kbd></span><span>ยิง / เล็ง</span></div>
         <div class="krow"><span><kbd>R</kbd></span><span>รีโหลด</span></div>
         <div class="krow"><span><kbd>1</kbd> <kbd>2</kbd></span><span>ปืนช่อง 1 / ช่อง 2 · Scroll = สลับ</span></div>

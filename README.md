@@ -4,7 +4,7 @@
 
 An aim & movement trainer against bots in a battle-royale setting, for Windows. Solo or online with friends.
 
-**เวอร์ชันล่าสุด: v1.3.0** · ดูว่าแต่ละแพทช์เปลี่ยนอะไรได้ที่ **[CHANGELOG.md](CHANGELOG.md)** (Patch Notes)
+**เวอร์ชันล่าสุด: v1.4.0** · ดูว่าแต่ละแพทช์เปลี่ยนอะไรได้ที่ **[CHANGELOG.md](CHANGELOG.md)** (Patch Notes)
 
 ---
 
@@ -73,7 +73,7 @@ winget install --id Cloudflare.cloudflared
 | Space | กระโดด / ปีนกำแพง |
 | Ctrl | ย่อตัว · กดตอนวิ่ง = สไลด์ |
 | C | ดูอาวุธ (Inspect) · ไม่ถือปืน = ดูมือหุ่น |
-| G / T | ขว้างระเบิดมือ / ระเบิดควัน |
+| G | แตะ = ถือระเบิด · ค้าง = วงล้อเลือกระเบิด · ถือแล้วคลิกซ้ายค้าง = ง้าง (มีเส้นวิถี) · ปล่อย = ขว้าง · คลิกขวา = ยกเลิก |
 | คลิกซ้าย / คลิกขวา | ยิง / เล็ง |
 | R | รีโหลด |
 | 1 / 2 | ปืนช่อง 1 / ช่อง 2 |

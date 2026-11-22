@@ -5,6 +5,7 @@ const { WEAPONS, LEGENDS, DIFFS, BOT_GUNS, ITEMS, SHIELD_COLORS, AMMO, ARMOR_NAM
 const World = require('./world');
 const Sfx = require('./audio');
 const Robots = require('./robots');
+const Items = require('./items');
 
 const V3 = THREE.Vector3;
 const $ = (id) => document.getElementById(id);
@@ -729,6 +730,11 @@ function updatePlayer(dt) {
   // ---- look
   const curV = camera.fov;
   const sensScale = Math.tan(curV * DEG / 2) / Math.tan(hipVfov() * DEG / 2);
+  if (wheel.open) {
+    wheel.vx += mouse.dx; wheel.vy += mouse.dy; mouse.dx = mouse.dy = 0;
+    const L = Math.hypot(wheel.vx, wheel.vy);
+    if (L > 18) { wheel.sel = wheel.vx < 0 ? wheel.opts[0] : wheel.opts[1]; if (L > 120) { wheel.vx *= 120 / L; wheel.vy *= 120 / L; } renderWheel(); }
+  }
   const k = 0.022 * settings.sens * DEG * lerp(1, sensScale * settings.adsMult, P.ads);
   P.yaw -= mouse.dx * k; P.pitch -= mouse.dy * k;
   P.pitch = clamp(P.pitch, -89 * DEG, 89 * DEG);
@@ -765,8 +771,7 @@ function updatePlayer(dt) {
   if (pressed.KeyC) startInspect();
   if (P.nadeCd > 0) P.nadeCd -= dt;
   if (P.throwT > 0) P.throwT -= dt;
-  if (pressed.KeyG) throwNade('frag');
-  if (pressed.KeyT) throwNade('smoke');
+  nadeInput(dt);
   if (P.state === 'alive') { updateWeapon(dt); updateHeal(dt); }
   else { P.ads = approach(P.ads, 0, dt * 6); }
   if (P.pos.y < -30) { const s = randomSpawn(); P.pos.copy(s); P.vel.set(0, 0, 0); }
@@ -979,6 +984,7 @@ function startReload(w) {
 }
 function finishReload(w) { const take = Math.min(w.def.mag - w.mag, P.ammo[w.def.ammo]); w.mag += take; P.ammo[w.def.ammo] -= take; }
 function updateWeapon(dt) {
+  if (P.nadeEquip || P.throwT > 0) { P.ads = approach(P.ads, 0, dt * 8); return; }
   if (pressed.Digit1) trySwitch(0);
   if (pressed.Digit2) trySwitch(1);
   if (pressed.Digit3) switchWeapon(2);
@@ -1283,6 +1289,7 @@ function startHeal(id) {
   if (it.hp && P.hp >= 100) { toast('HP เต็มแล้ว', 1); return; }
   if (it.sh && P.shieldMax <= 0) { toast('ยังไม่มีเกราะ — หา Armor บนพื้นก่อน', 1.2); return; }
   if (it.sh && P.shield >= P.shieldMax) { toast('ชิลด์เต็มแล้ว', 1); return; }
+  if (P.nadeEquip) unequipNade();
   P.heal = { id, t: 0, dur: it.dur * (P.legend.id === 'mend' ? 0.7 : 1) };
   curW().reloadT = 0;
 }
@@ -1407,7 +1414,7 @@ function smartHeal() {
 // ---------------- grenades ----------------
 const NADES = {
   frag: { name: 'Frag Grenade', key: 'G', color: '#ff6a3a', max: 3, fuse: 2.6 },
-  smoke: { name: 'Smoke Grenade', key: 'T', color: '#c3ccd4', max: 2, fuse: 1.4 },
+  smoke: { name: 'Smoke Grenade', key: 'G', color: '#c3ccd4', max: 2, fuse: 1.4 },
 };
 const IG = {
   nade: new THREE.CylinderGeometry(0.11, 0.13, 0.22, 10),
@@ -1435,11 +1442,12 @@ function addFloorItem(kind, key, n, x, y, z, mag, id) {
   else if (kind === 'nade') col = ringCol = NADES[key].color;
   else col = ringCol = SHIELD_COLORS[key];
   const g = new THREE.Group();
-  const body = new THREE.Mesh(kind === 'gun' ? floorGunGeo(key) : IG[kind], imat(new THREE.Color(col).getHex()));
-  body.position.y = 0.35;
+  const body = kind === 'gun' ? new THREE.Mesh(floorGunGeo(key), imat(new THREE.Color(col).getHex())) : Items.itemMesh(kind, key);
+  const baseY = kind === 'gun' ? 0.35 : 0.16;
+  body.position.y = baseY;
   const ring = new THREE.Mesh(IG.ring, imat(new THREE.Color(ringCol).getHex(), true)); ring.position.y = 0.03;
   g.add(body, ring); g.position.set(x, y, z); scene.add(g);
-  const it = { id, kind, key, n, mag, pos: g.position, mesh: g, body, ph: Math.random() * 6 };
+  const it = { id, kind, key, n, mag, pos: g.position, mesh: g, body, baseY, ph: Math.random() * 6 };
   floorItems.push(it); floorById.set(id, it);
   return it;
 }
@@ -1488,14 +1496,14 @@ function updateFloorItems(dt) {
     const dx = it.pos.x - cx, dz = it.pos.z - cz;
     const vis = dx * dx + dz * dz < 4900;
     it.mesh.visible = vis;
-    if (vis) { it.body.rotation.y += dt * 1.2; it.body.position.y = 0.35 + Math.sin(now * 2 + it.ph) * 0.05; }
+    if (vis) { it.body.rotation.y += dt * 1.2; it.body.position.y = it.baseY + Math.sin(now * 2 + it.ph) * 0.05; }
   }
 }
 function itemLabel(it) {
   if (it.kind === 'gun') return WEAPONS[it.key].name + ' (' + WEAPONS[it.key].cls + ')';
   if (it.kind === 'ammo') return AMMO[it.key].name + ' ×' + it.n;
   if (it.kind === 'heal') return ITEMS[it.key].name + ' ×' + it.n;
-  if (it.kind === 'nade') return NADES[it.key].name + ' ×' + it.n + '  [' + NADES[it.key].key + ' = ขว้าง]';
+  if (it.kind === 'nade') return NADES[it.key].name + ' ×' + it.n + '  (G = ถือ · ค้าง G = เลือก)';
   return ARMOR_NAMES[it.key];
 }
 function nearestFloorItem() {
@@ -1544,7 +1552,7 @@ function tryPickup() {
     if (room <= 0) { toast(NADES[it.key].name + ' เต็มแล้ว', 1); return; }
     const take = Math.min(room, it.n);
     P.nades[it.key] += take; it.n -= take;
-    toast('+' + take + ' ' + NADES[it.key].name + '  (กด ' + NADES[it.key].key + ' เพื่อขว้าง)', 1.4, 'loot');
+    toast('+' + take + ' ' + NADES[it.key].name + '  (G = หยิบ · กดค้าง G = เลือกชนิด)', 1.6, 'loot');
     if (it.n <= 0) takeFloorItem(it.id);
   } else if (it.kind === 'armor') {
     if (it.key < P.shieldMax || (it.key === P.shieldMax && P.shield >= P.shieldMax)) { toast('เกราะที่ใส่อยู่ดีกว่าหรือเท่ากัน', 1); return; }
@@ -1747,7 +1755,7 @@ const nadeMats = { frag: new THREE.MeshLambertMaterial({ color: 0x3a3f36, emissi
 const nadeLight = new THREE.MeshBasicMaterial({ color: 0xff4020 });
 function spawnNade(kind, pos, vel, owner, authoritative) {
   const m = new THREE.Group();
-  const body = new THREE.Mesh(IG.nade, nadeMats[kind]); body.scale.setScalar(0.55); m.add(body);
+  const body = Items.itemMesh('nade', kind, 1); body.position.y = -0.09; m.add(body);
   const led = new THREE.Mesh(G.sphere, kind === 'frag' ? nadeLight : new THREE.MeshBasicMaterial({ color: 0x9ff6ff })); led.scale.setScalar(0.025); led.position.y = 0.07; m.add(led);
   m.position.copy(pos); scene.add(m);
   nades.push({ kind, pos: m.position, vel: vel.clone(), t: 0, owner, auth: authoritative, mesh: m, led, spin: new V3(rand(-8, 8), rand(-8, 8), rand(-8, 8)) });
@@ -1760,14 +1768,7 @@ function updateNades(dt) {
     // physics in small steps, per axis, bouncing off world boxes
     const steps = 3, h = dt / steps;
     for (let k = 0; k < steps; k++) {
-      n.vel.y -= 18 * h;
-      const p = n.pos;
-      let nx = p.x + n.vel.x * h; if (nadeBlocked(nx, p.y, p.z)) { n.vel.x *= -0.45; nx = p.x; } p.x = nx;
-      let ny = p.y + n.vel.y * h;
-      if (nadeBlocked(p.x, ny, p.z)) { if (n.vel.y < 0) { n.vel.x *= 0.72; n.vel.z *= 0.72; if (Math.abs(n.vel.y) > 3) sfx.land(p, 0.35); } n.vel.y *= -0.35; ny = p.y; }
-      p.y = ny;
-      let nz = p.z + n.vel.z * h; if (nadeBlocked(p.x, p.y, nz)) { n.vel.z *= -0.45; nz = p.z; } p.z = nz;
-      if (p.y < -5) { p.y = 0.2; n.vel.set(0, 0, 0); }
+      if (stepNadePhys(n.pos, n.vel, h)) sfx.land(n.pos, 0.35);
     }
     n.mesh.rotation.x += n.spin.x * dt; n.mesh.rotation.z += n.spin.z * dt; n.spin.multiplyScalar(Math.exp(-dt * 1.5));
     n.led.visible = Math.sin(n.t * (n.t > NADES[n.kind].fuse - 0.8 ? 40 : 14)) > 0;
@@ -1782,13 +1783,98 @@ function updateNades(dt) {
   }
   updateSmokes(dt);
 }
-function throwNade(kind) {
-  if (!P || P.state !== 'alive' || P.heal || P.nadeCd > 0 || P.phaseT > 0) return;
-  if (P.nades[kind] <= 0) { toast('ไม่มี ' + NADES[kind].name + ' (หาได้ตามพื้น)', 1.2); return; }
-  P.nades[kind]--; P.nadeCd = 0.9; P.throwT = 0.4; P.inspectT = 0;
+const wheel = { open: false, vx: 0, vy: 0, sel: null, opts: ['frag', 'smoke'] };
+function equipNade(kind) {
+  if (!kind || P.nades[kind] <= 0) {
+    const any = Object.keys(NADES).find((k) => P.nades[k] > 0);
+    if (!any) { toast('ไม่มีระเบิด (หาได้ตามพื้น)', 1.2); return; }
+    kind = any;
+  }
+  P.nadeEquip = kind; P.lastNade = kind; P.nadeAim = false; P.nadeBlockAim = !!mouse.l;
+  P.heal = null; P.inspectT = 0; P.ads = 0; sfx.click();
+}
+function unequipNade() { P.nadeEquip = null; P.nadeAim = false; if (act.aimLine) act.aimLine.visible = act.marker.visible = false; }
+function openWheel() {
+  wheel.open = true; wheel.vx = wheel.vy = 0; wheel.sel = P.nadeEquip || P.lastNade || 'frag';
+  const el = $('nadeWheel');
+  el.innerHTML = wheel.opts.map((k, i) => '<div class="nw-opt' + (P.nades[k] ? '' : ' empty') + '" data-k="' + k + '" style="--a:' + (i === 0 ? 180 : 0) + 'deg"><i style="background:' + NADES[k].color + '"></i><b>' + NADES[k].name + '</b><span>× ' + P.nades[k] + '</span></div>').join('') + '<div class="nw-center"><small>ชี้เมาส์เพื่อเลือก</small><b id="nwSel"></b><small>ปล่อย G = ถือ</small></div>';
+  el.style.display = 'block';
+  renderWheel();
+}
+function renderWheel() {
+  for (const o of document.querySelectorAll('.nw-opt')) o.classList.toggle('sel', o.dataset.k === wheel.sel);
+  const e = $('nwSel'); if (e) e.textContent = wheel.sel ? NADES[wheel.sel].name : '';
+}
+function nadeInput(dt) {
+  if (!act.hR) initActRig();
+  if (P.state !== 'alive') { if (wheel.open) { wheel.open = false; $('nadeWheel').style.display = 'none'; } if (P.nadeEquip) unequipNade(); P.gDownT = 0; return; }
+  if (pressed.KeyG) P.gDownT = now;
+  if (keys.KeyG && P.gDownT && !wheel.open && now - P.gDownT > 0.18) openWheel();
+  if (!keys.KeyG && P.gDownT) {
+    const tap = !wheel.open;
+    if (wheel.open) { wheel.open = false; $('nadeWheel').style.display = 'none'; if (wheel.sel) equipNade(wheel.sel); }
+    else if (tap) { if (P.nadeEquip) unequipNade(); else equipNade(P.lastNade); }
+    P.gDownT = 0;
+  }
+  if (!P.nadeEquip) return;
+  // weapon keys put the grenade away
+  if (pressed.Digit1 || pressed.Digit2 || pressed.Digit3 || mouse.wheel) { unequipNade(); return; }
+  if (P.nades[P.nadeEquip] <= 0) { unequipNade(); return; }
+  if (!mouse.l) P.nadeBlockAim = false;
+  const rPressed = mouse.r && !P.prevR; P.prevR = mouse.r;
+  if (!P.nadeAim && mouse.l && !P.nadeBlockAim && !wheel.open) { P.nadeAim = true; sfx.click(); }
+  if (P.nadeAim && rPressed) { P.nadeAim = false; P.nadeBlockAim = true; toast('ยกเลิกการขว้าง', 0.8); }
+  if (P.nadeAim && !mouse.l) { P.nadeAim = false; const k = P.nadeEquip; throwNade(k); unequipNade(); if (P.nades[k] > 0) P.lastNade = k; }
+  // aim preview: same physics as the real throw, with bounces
+  if (P.nadeAim) {
+    const { pos, vel } = nadeLaunch();
+    const pts = simulateNade(pos, vel, NADES[P.nadeEquip].fuse);
+    const arr = act.aimLine.geometry.attributes.position;
+    for (let i = 0; i < arr.count; i++) { const q = pts[Math.min(i, pts.length - 1)]; arr.setXYZ(i, q.x, q.y, q.z); }
+    arr.needsUpdate = true; act.aimLine.computeLineDistances(); act.aimLine.geometry.computeBoundingSphere();
+    act.aimLine.material.color.set(NADES[P.nadeEquip].color);
+    const end = pts[pts.length - 1];
+    act.marker.position.set(end.x, end.y + 0.06, end.z); act.marker.material.color.set(NADES[P.nadeEquip].color);
+    act.marker.scale.setScalar(P.nadeEquip === 'frag' ? 7 / 0.75 * 0.6 : 6.5 / 0.75 * 0.6);
+    act.aimLine.visible = act.marker.visible = true;
+  } else act.aimLine.visible = act.marker.visible = false;
+}
+function nadeLaunch() {
   eyePos(_eye); camFwd(_fd);
   const pos = _eye.clone().addScaledVector(_fd, 0.45); pos.y -= 0.1;
   const vel = _fd.clone().multiplyScalar(17).add(new V3(0, 3.5, 0)).addScaledVector(P.vel, 0.6);
+  return { pos, vel };
+}
+// step the same bounce physics as a thrown grenade, return sampled points
+function stepNadePhys(p, v, h) {
+  v.y -= 18 * h;
+  let nx = p.x + v.x * h; if (nadeBlocked(nx, p.y, p.z)) { v.x *= -0.45; nx = p.x; } p.x = nx;
+  let ny = p.y + v.y * h, bounced = false;
+  if (nadeBlocked(p.x, ny, p.z)) { if (v.y < 0) { v.x *= 0.72; v.z *= 0.72; bounced = Math.abs(v.y) > 3; } v.y *= -0.35; ny = p.y; }
+  p.y = ny;
+  let nz = p.z + v.z * h; if (nadeBlocked(p.x, p.y, nz)) { v.z *= -0.45; nz = p.z; } p.z = nz;
+  if (p.y < -5) { p.y = 0.2; v.set(0, 0, 0); }
+  return bounced;
+}
+function simulateNade(pos, vel, fuse) {
+  const p = pos.clone(), v = vel.clone(), out = [p.clone()];
+  const h = 1 / 90;
+  for (let t = 0; t < fuse; t += h) {
+    stepNadePhys(p, v, h);
+    if (out.length < 400 && Math.round(t / h) % 3 === 0) out.push(p.clone());
+    if (v.lengthSq() < 0.05) break;
+  }
+  out.push(p.clone());
+  // resample to the line's fixed vertex count
+  const N = 120, res = [];
+  for (let i = 0; i < N; i++) res.push(out[Math.floor(i / (N - 1) * (out.length - 1))]);
+  return res;
+}
+function throwNade(kind) {
+  if (!P || P.state !== 'alive' || P.phaseT > 0) return;
+  if (P.nades[kind] <= 0) { toast('ไม่มี ' + NADES[kind].name + ' (หาได้ตามพื้น)', 1.2); return; }
+  P.nades[kind]--; P.nadeCd = 0.4; P.throwT = 0.4; P.inspectT = 0;
+  const { pos, vel } = nadeLaunch();
   spawnNade(kind, pos, vel, labelOf(P), true);
   sfx.reload();
   if (net) net.send({ t: 'nade', k: kind, p: [r2(pos.x), r2(pos.y), r2(pos.z)], v: [r2(vel.x), r2(vel.y), r2(vel.z)], by: labelOf(P) });
@@ -2721,6 +2807,7 @@ function setT(id, txt) { const e = $(id); if (e._t !== txt) { e.textContent = tx
 function show(id, on) { const e = $(id); const v = on ? '' : 'none'; if (e._d !== v) { e.style.display = v; e._d = v; } }
 
 function updateHUD(dt) {
+  { const t = P && P.nadeEquip ? (P.nadeAim ? 'ปล่อยคลิกซ้าย = ขว้าง · คลิกขวา = ยกเลิก' : 'กดค้างคลิกซ้าย = ง้าง/เล็ง · G = เก็บ · กด G ค้าง = เลือกระเบิด') : ''; if (hud.nh !== t) { hud.nh = t; $('nadeHint').textContent = t; $('nadeHint').style.display = t ? '' : 'none'; } }
   { const ins = !!(P && P.inspectT > 0); if (hud.ins !== ins) { hud.ins = ins; $('hud').classList.toggle('inspect', ins); } }
   updateRingHUD();
   const W = innerWidth, H = innerHeight;
@@ -2843,6 +2930,82 @@ function updateHUD(dt) {
 // =====================================================================
 // Viewmodel animation
 // =====================================================================
+// ---------------- first-person action rig (heal animations, held grenade) ----------------
+const act = { g: new THREE.Group(), hR: null, hL: null, item: null, itemKey: '', aimLine: null, marker: null };
+function initActRig() {
+  act.hR = Robots.makeFPHand(1, 2.4, 1.6); act.hL = Robots.makeFPHand(-1, 1.2, 0.8);
+  act.hR.g.scale.setScalar(1.3); act.hL.g.scale.setScalar(1.3);
+  act.g.add(act.hR.g, act.hL.g); act.g.visible = false; vmScene.add(act.g);
+  // grenade aim: dashed arc + landing ring (world space)
+  act.aimLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(new Array(120).fill(0).map(() => new V3())), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.35, gapSize: 0.2, transparent: true, opacity: 0.9, depthTest: false }));
+  act.aimLine.frustumCulled = false; act.aimLine.visible = false; act.aimLine.renderOrder = 998; scene.add(act.aimLine);
+  act.marker = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }));
+  act.marker.visible = false; act.marker.renderOrder = 999; scene.add(act.marker);
+}
+function actItem(kind, key) {
+  const k = kind + key;
+  if (act.itemKey === k) return act.item;
+  if (act.item) act.g.remove(act.item);
+  act.item = Items.itemMesh(kind, key, 0.42); act.itemKey = k; act.g.add(act.item);
+  return act.item;
+}
+const ease = (t) => t * t * (3 - 2 * t);
+const seg = (t, a, b) => ease(clamp((t - a) / (b - a), 0, 1));
+// item use animations, t = 0..1 progress
+function healAnim(id, t) {
+  const it = actItem('heal', id);
+  const hR = act.hR, hL = act.hL;
+  const up = seg(t, 0, 0.18) * (1 - seg(t, 0.88, 1));                  // bring up / put away
+  hL.g.visible = hR.g.visible = true;
+  if (id === 'syringe') {
+    // left forearm presented across the bottom, right hand stabs the syringe in and presses the plunger
+    hL.g.position.set(-0.07, -0.24 + up * 0.06, -0.4); Robots.orientHand(hL.g, [-0.75, -0.3, 0.6], [0.2, 1, 0]);
+    const reach = seg(t, 0.2, 0.42) - seg(t, 0.82, 0.95), press = seg(t, 0.45, 0.78);
+    const x = 0.16 - reach * 0.17, y = -0.3 + up * 0.17 - reach * 0.04, z = -0.36 - reach * 0.03;
+    it.position.set(x, y, z); it.rotation.set(0.2, 0.3, 1.9 - reach * 0.4);
+    it.scale.setScalar(0.42); it.children[1] && (it.children[1].scale.y = 1 - press * 0.85);
+    hR.g.position.set(x + 0.05, y - 0.03, z + 0.04); Robots.orientHand(hR.g, [0.55, -0.55, 0.6], [0.3, 1, 0]);
+  } else if (id === 'medkit') {
+    // both hands lift the case, open-and-apply shake, then close
+    const shake = seg(t, 0.3, 0.8) * Math.sin(t * 60) * 0.012;
+    it.position.set(0 + shake, -0.32 + up * 0.15, -0.42); it.rotation.set(0.35 + seg(t, 0.25, 0.4) * 0.5 - seg(t, 0.8, 0.9) * 0.5, 0.1, shake * 3);
+    it.scale.setScalar(0.42);
+    hL.g.position.set(-0.17 + shake, -0.27 + up * 0.15, -0.4); Robots.orientHand(hL.g, [-0.6, -0.5, 0.6], [1, 0.3, 0]);
+    hR.g.position.set(0.17 + shake, -0.27 + up * 0.15, -0.4); Robots.orientHand(hR.g, [0.6, -0.5, 0.6], [-1, 0.3, 0]);
+  } else if (id === 'cell') {
+    // slot the cell into the left wrist port
+    hL.g.position.set(-0.06, -0.22 + up * 0.05, -0.42); Robots.orientHand(hL.g, [-0.7, -0.35, 0.62], [0, 1, 0]);
+    const ins = seg(t, 0.3, 0.7);
+    it.position.set(0.12 - ins * 0.1, -0.28 + up * 0.13 - ins * 0.02, -0.38); it.rotation.set(0, 0, 1.2 - ins * 0.4);
+    it.scale.setScalar(0.42 * (1 - seg(t, 0.68, 0.75) * 0.9));
+    hR.g.position.set(0.17 - ins * 0.1, -0.31 + up * 0.13 - ins * 0.02, -0.34); Robots.orientHand(hR.g, [0.55, -0.55, 0.6], [0, 1, 0]);
+    if (t > 0.7 && !act.flashed) { act.flashed = true; flashScreen('#5cb8ff'); }
+  } else { // battery
+    // raise with both hands, then slam it into the chest port
+    const slam = seg(t, 0.55, 0.68);
+    it.position.set(0, -0.3 + up * 0.15 - slam * 0.12, -0.42 + slam * 0.22); it.rotation.set(0.15 - slam * 0.4, 0, 0);
+    it.scale.setScalar(0.42 * (1 - seg(t, 0.7, 0.78) * 0.9));
+    hL.g.position.set(-0.13, -0.3 + up * 0.15 - slam * 0.12, -0.42 + slam * 0.22); Robots.orientHand(hL.g, [-0.6, -0.5, 0.6], [1, 0.3, 0]);
+    hR.g.position.set(0.13, -0.3 + up * 0.15 - slam * 0.12, -0.42 + slam * 0.22); Robots.orientHand(hR.g, [0.6, -0.5, 0.6], [-1, 0.3, 0]);
+    if (t > 0.66 && !act.flashed) { act.flashed = true; flashScreen('#3d7dff'); }
+  }
+}
+// grenade in hand: idle hold / wind-up while aiming / throw follow-through
+function nadeHoldAnim(kind, dt) {
+  const it = actItem('nade', kind);
+  const hR = act.hR, hL = act.hL;
+  hR.g.visible = hL.g.visible = true;
+  act.wind = approach(act.wind || 0, P.nadeAim ? 1 : 0, dt * 6);
+  const w = ease(act.wind), bob = Math.sin(P.bobT) * 0.01;
+  const x = 0.15 + w * 0.06, y = -0.22 + w * 0.1 + bob, z = -0.46 + w * 0.05;
+  it.position.set(x, y + 0.03, z - 0.03); it.rotation.set(-0.3 - w * 0.6, 0.4, 0); it.scale.setScalar(0.5);
+  hR.g.position.set(x, y, z + 0.02); Robots.orientHand(hR.g, [0.55 + w * 0.15, -0.65 + w * 0.25, 0.55], [0.3, 1, 0]);
+  // left hand: relaxed low, points at the target while winding up
+  hL.g.position.set(-0.16 + w * 0.04, -0.26 + w * 0.08, -0.45 - w * 0.05);
+  Robots.orientHand(hL.g, [-0.5, -0.55 + w * 0.3, 0.6 - w * 0.2], [0.3, 1, 0]);
+  for (const fg of hL.fingers) Robots.setCurl(fg, fg.base * (1 - w * 0.8));
+}
+
 // ---------------- weapon inspect (C) ----------------
 const INSPECT_DUR = 3.6;
 // keyframes: [t, x, y, z, rx, ry, rz] — raise to centre, show left side, flip to the right side + top, back
@@ -2862,11 +3025,29 @@ function inspectPose(t) {
   return a.map((v, j) => v + (b[j] - v) * k);
 }
 function startInspect() {
+  if (P && P.nadeEquip) return;
   if (!P || P.state !== 'alive' || P.heal || P.ads > 0.2 || P.swapT > 0 || curW().reloadT > 0) return;
   P.inspectT = INSPECT_DUR;
 }
 function updateViewmodel(dt) {
+  if (!act.hR) initActRig();
   const w = curW(), m = w.model;
+  const usingAct = P.state === 'alive' && P.phaseT <= 0 && (P.heal || P.nadeEquip || P.throwT > 0);
+  act.g.visible = !!usingAct;
+  if (usingAct) {
+    for (const x of P.weapons) if (x) x.model.group.visible = false;
+    P.fists.model.group.visible = false;
+    if (P.heal) { if (P.heal.t < 0.05) act.flashed = false; healAnim(P.heal.id, clamp(P.heal.t / P.heal.dur, 0, 1)); }
+    else if (P.nadeEquip) nadeHoldAnim(P.nadeEquip, dt);
+    else {
+      // follow-through after the throw, empty hand
+      const k = 1 - P.throwT / 0.4;
+      if (act.item) act.item.visible = false;
+      act.hR.g.position.set(0.1 - k * 0.12, -0.05 - k * 0.2, -0.45 - k * 0.05);
+    }
+    if (act.item) act.item.visible = !!(P.heal || P.nadeEquip);
+    return;
+  }
   if (P.inspectT > 0) {
     P.inspectT -= dt;
     if (mouse.l || mouse.r || P.swapT > 0 || w.reloadT > 0 || P.heal || P.state !== 'alive' || P.sliding) P.inspectT = 0;
@@ -2890,7 +3071,6 @@ function updateViewmodel(dt) {
   let low = 0;
   if (P.swapT > 0) low = P.swapT / 0.32;
   if (P.heal) low = 1;
-  if (P.throwT > 0) low = Math.max(low, Math.sin((1 - P.throwT / 0.4) * Math.PI) * 0.8);
   if (w.reloadT > 0) { const k = Math.sin(clamp(1 - w.reloadT / w.reloadMax, 0, 1) * Math.PI); rx -= k * 0.5; rz += k * 0.4; y -= k * 0.05; }
   y -= low * 0.3; rx -= low * 0.6;
   z += P.vmKick * 0.05;
@@ -3437,6 +3617,33 @@ if (process.env.DZT_TEST) {
       const s = randomSpawn(); P.pos.copy(s); P.vel.set(0, 0, 0); P.state = 'alive'; P.onGround = true; P.yaw = 0.6; P.pitch = 0.05;
       const w = makeWeapon(process.env.DZT_GUN); P.weapons[0] = w; P.cur = 0; P.ammo[w.def.ammo] = 100; P.swapT = 0;
       if (process.env.DZT_INSPECT) setTimeout(() => { P.cur = +process.env.DZT_INSPECT_SLOT || 0; pressed.KeyC = true; }, 300);
+      if (process.env.DZT_SHOWCASE) {
+        const sc = process.env.DZT_SHOWCASE;
+        P.nades.frag = 3; P.nades.smoke = 2; P.inv.medkit = 2; P.inv.syringe = 2; P.inv.cell = 2; P.inv.battery = 2; P.hp = 40; P.shield = 0;
+        if (sc === 'items') {
+          // one of every item in a row in front of the camera
+          const list = [['ammo', 'light'], ['ammo', 'heavy'], ['ammo', 'shells'], ['ammo', 'sniper'], ['heal', 'syringe'], ['heal', 'medkit'], ['heal', 'cell'], ['heal', 'battery'], ['nade', 'frag'], ['nade', 'smoke']];
+          const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
+          list.forEach(([k, key], i) => { const off = (i - 4.5) * 0.75; addFloorItem(k, key, 1, P.pos.x + fx * 3.2 + rx * off, P.pos.y + 0.02, P.pos.z + fz * 3.2 + rz * off); });
+          P.pitch = -0.32; document.getElementById('hud').style.opacity = 0;
+        }
+        if (sc === 'aim') setTimeout(() => { equipNade('frag'); setTimeout(() => { mouse.l = true; }, 300); }, 200);
+        if (sc === 'wheel') setTimeout(() => { pressed.KeyG = true; keys.KeyG = true; setTimeout(() => { mouse.dx = 60; }, 400); }, 200);
+        if (sc.startsWith('heal-')) setTimeout(() => { startHeal(sc.slice(5)); }, 100);
+        if (sc === 'flow') {
+          setTimeout(() => { pressed.KeyG = true; keys.KeyG = true; }, 200);
+          setTimeout(() => { keys.KeyG = false; console.log('FLOW tap G -> equip=' + P.nadeEquip + ' frags=' + P.nades.frag); }, 260);
+          setTimeout(() => { mouse.l = true; }, 500);
+          setTimeout(() => { console.log('FLOW holding LMB -> aim=' + P.nadeAim + ' arc=' + act.aimLine.visible); mouse.r = true; }, 900);
+          setTimeout(() => { mouse.r = false; console.log('FLOW RMB while aiming -> aim=' + P.nadeAim + ' (cancelled) still equipped=' + P.nadeEquip + ' frags=' + P.nades.frag); mouse.l = false; }, 1000);
+          setTimeout(() => { mouse.l = true; }, 1200);
+          setTimeout(() => { mouse.l = false; }, 1600);
+          setTimeout(() => { console.log('FLOW release -> thrown, equip=' + P.nadeEquip + ' frags=' + P.nades.frag + ' live=' + nades.length); pressed.KeyG = true; keys.KeyG = true; }, 1800);
+          setTimeout(() => { wheel.vx = 80; wheel.vy = 0; wheel.sel = 'smoke'; console.log('FLOW hold G -> wheel=' + wheel.open); }, 2200);
+          setTimeout(() => { keys.KeyG = false; }, 2300);
+          setTimeout(() => { console.log('FLOW release G on smoke -> equip=' + P.nadeEquip); }, 2400);
+        }
+      }
       if (process.env.DZT_VMTUNE) { const T = JSON.parse(process.env.DZT_VMTUNE); const hs = w.model.hands; if (T.r) { hs[0].g.position.set(T.r[0], T.r[1], T.r[2]); Robots.orientHand(hs[0].g, T.r.slice(3, 6), T.r.slice(6, 9)); } if (T.l) { hs[1].g.position.set(T.l[0], T.l[1], T.l[2]); Robots.orientHand(hs[1].g, T.l.slice(3, 6), T.l.slice(6, 9)); } $("hud").style.opacity = T.hud ? 1 : 0; }
       for (const b of bots) { b.pos.set(0, -200, 0); }
       setInterval(hold, 50);
