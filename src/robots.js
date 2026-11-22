@@ -328,6 +328,47 @@ function makeRobot(opts) {
 }
 
 // ---------------------------------------------------------------------
+// two-bone IK: put the hand of an arm on a target point (spine space).
+// a = upper arm length, b = forearm-to-palm length, pole = where the elbow points
+const _ikD = new V3(), _ikP = new V3(), _ikE = new V3(), _ikH = new V3(), _ikL = new V3(), _down = new V3(0, -1, 0), _ikQ = new THREE.Quaternion();
+function ikArm(arm, target, pole, a = 0.3, b = 0.32) {
+  const S = arm.up.position;
+  _ikD.copy(target).sub(S);
+  let dist = _ikD.length();
+  dist = Math.min(Math.max(dist, 0.08), (a + b) * 0.999);
+  _ikD.normalize();
+  const cosA = Math.max(-1, Math.min(1, (a * a + dist * dist - b * b) / (2 * a * dist))), sinA = Math.sqrt(1 - cosA * cosA);
+  _ikP.copy(pole).addScaledVector(_ikD, -pole.dot(_ikD)).normalize();
+  _ikE.copy(S).addScaledVector(_ikD, a * cosA).addScaledVector(_ikP, a * sinA);      // elbow
+  _ikH.copy(S).addScaledVector(_ikD, dist);                                           // hand
+  arm.up.quaternion.setFromUnitVectors(_down, _ikL.copy(_ikE).sub(S).normalize());
+  _ikL.copy(_ikH).sub(_ikE).normalize().applyQuaternion(_ikQ.copy(arm.up.quaternion).invert());
+  arm.lo.quaternion.setFromUnitVectors(_down, _ikL);
+}
+// rifle stance: torso bladed (left shoulder forward), stock in the right shoulder pocket,
+// right hand on the pistol grip (finger on the trigger), left hand on the handguard
+const STANCE_TWIST = -0.5;
+const _gp = new V3(), _gf = new V3(), _poleR = new V3(1, -1, 0.3), _poleL = new V3(-1, -1, 0.2), _yq = new THREE.Quaternion(), _yAx = new V3(0, 1, 0);
+function gunPoint(r, lx, ly, lz, out) {
+  // gun-local point -> spine space (gun only has a y rotation)
+  _yq.setFromAxisAngle(_yAx, r.gun.rotation.y);
+  return out.set(lx, ly, lz).applyQuaternion(_yq).add(r.gun.position);
+}
+function holdRifle(r, recoil, aimPitch) {
+  const tw = r.spine.rotation.y;
+  // gun points straight ahead in body space: undo the spine/hip twist
+  r.gun.rotation.set(0, -(tw + r.hips.rotation.y), 0);
+  // stock end (gun-local z = +0.38) sits in the right shoulder pocket
+  const fx = -Math.sin(r.gun.rotation.y), fz = -Math.cos(r.gun.rotation.y);   // gun forward in spine space
+  const pocketX = 0.19, pocketY = 0.47, pocketZ = -0.04;
+  r.gun.position.set(pocketX + fx * (0.38 - recoil * 0.06), pocketY, pocketZ + fz * (0.38 - recoil * 0.06));
+  r.gun.rotation.x = aimPitch || 0;
+  ikArm(r.armR, gunPoint(r, 0, -0.08, 0.03, _gp), _poleR);   // grip + trigger
+  ikArm(r.armL, gunPoint(r, 0, -0.045, -0.2, _gf), _poleL);  // handguard
+  // head: cheek on the stock, looking down the sights
+  r.head.rotation.set(0.08, -(tw + r.hips.rotation.y) * 0.9, 0.12);
+}
+// ---------------------------------------------------------------------
 // animation. c = character state, speed in m/s, crouch 0..1, state string
 // ---------------------------------------------------------------------
 function poseRobot(c, r, dt, speed, crouch, state, sprint, far) {
@@ -400,11 +441,10 @@ function poseRobot(c, r, dt, speed, crouch, state, sprint, far) {
     r.armR.up.rotation.set(0.5 - sw * 0.6, 0, -0.15); r.armR.lo.rotation.set(1.2, 0, 0);
     r.armL.up.rotation.set(0.5 + sw * 0.6, 0, 0.15); r.armL.lo.rotation.set(1.2, 0, 0);
   } else {
-    const recoil = c.recoilT > 0 ? c.recoilT * 0.6 : 0;
-    r.armR.up.rotation.set(0.75 + recoil * 0.3, 0, -0.12); r.armR.lo.rotation.set(1.05, 0, 0.1);
-    r.armL.up.rotation.set(1.15, 0, 0.55); r.armL.lo.rotation.set(0.55, 0, -0.2);
-    r.gun.position.z = -0.4 + recoil * 0.08;
-    if (moving) { r.armL.up.rotation.x += sw * 0.06; r.armR.up.rotation.x -= sw * 0.06; }
+    const recoil = c.recoilT > 0 ? c.recoilT * 6 : 0;
+    // bladed shooting stance; hips keep their walk sway, the upper body stays on target
+    r.spine.rotation.y = STANCE_TWIST - r.hips.rotation.y * 0.6;
+    holdRifle(r, recoil, 0);
   }
 }
 

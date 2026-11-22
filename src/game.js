@@ -1046,7 +1046,48 @@ function fire(w) {
 }
 
 // ray vs a character hitbox -> {t, head}
+// ---------------- hitboxes: head / torso / limbs ----------------
+// Boxes live in the character's local frame (they turn with the body and shrink when crouching).
+// Damage: head = weapon head multiplier, torso = x1, arms & legs = x LIMB_MULT
+const LIMB_MULT = 0.75;
+function _sphereT(ox, oy, oz, dx, dy, dz, cx, cy, cz, r) {
+  const px = ox - cx, py = oy - cy, pz = oz - cz;
+  const b = px * dx + py * dy + pz * dz, cc = px * px + py * py + pz * pz - r * r, disc = b * b - cc;
+  if (disc <= 0) return -1;
+  const t = -b - Math.sqrt(disc); return t >= 0 ? t : -1;
+}
 function charRayHit(c, o, dir, maxT) {
+  const crouch = c.kind === 'bot' ? (c.crouch || 0) : (c.h ? clamp((1.8 - c.h) / 0.65, 0, 1) : 0);
+  const knocked = c.state === 'knocked';
+  // ray into local space (inverse yaw)
+  const yaw = c.kind === 'local' ? P.yaw : (c.yaw || 0), cs = Math.cos(yaw), sn = Math.sin(yaw);
+  const wx = o.x - c.pos.x, wy = o.y - c.pos.y, wz = o.z - c.pos.z;
+  const ox = wx * cs - wz * sn, oy = wy, oz = wx * sn + wz * cs;
+  const dx = dir.x * cs - dir.z * sn, dy = dir.y, dz = dir.x * sn + dir.z * cs;
+  let best = maxT, zone = null;
+  const tryBox = (x0, y0, z0, x1, y1, z1, zn) => {
+    const r = World.rayAABB(ox, oy, oz, dx, dy, dz, { x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, best);
+    if (r && r.t < best) { best = r.t; zone = zn; }
+  };
+  if (knocked) {
+    const th = _sphereT(ox, oy, oz, dx, dy, dz, 0, 0.42, -0.75, 0.18); if (th >= 0 && th < best) { best = th; zone = 'head'; }
+    tryBox(-0.3, 0, -0.6, 0.3, 0.55, 0.45, 'body');
+    tryBox(-0.25, 0, 0.45, 0.25, 0.35, 1.25, 'limb');
+  } else {
+    const k = crouch;
+    const hy = 1.66 - 0.45 * k, tTop = 1.5 - 0.45 * k, hip = 0.92 - 0.42 * k;
+    const th = _sphereT(ox, oy, oz, dx, dy, dz, 0, hy, -0.02, 0.17); if (th >= 0 && th < best) { best = th; zone = 'head'; }
+    tryBox(-0.22, hip, -0.16, 0.22, tTop, 0.16, 'body');                           // torso
+    tryBox(-0.21, 0, -0.2, 0.21, hip, 0.18, 'limb');                               // legs
+    // forearms in the rifle stance (the gun itself does not absorb hits)
+    tryBox(0.06, hip + 0.25, -0.45, 0.3, hip + 0.48, -0.16, 'limb');                // right forearm to the grip
+    tryBox(-0.3, hip + 0.38, -0.6, 0.05, hip + 0.52, -0.16, 'limb');                // left arm to the handguard
+    tryBox(0.22, hip + 0.15, -0.16, 0.36, tTop, 0.14, 'limb');                      // right upper arm
+    tryBox(-0.36, hip + 0.15, -0.16, -0.22, tTop, 0.14, 'limb');                    // left upper arm
+  }
+  return zone ? { t: best, head: zone === 'head', limb: zone === 'limb' } : null;
+}
+function charRayHitOld(c, o, dir, maxT) {
   let crouch = c.kind === 'bot' ? c.crouch : (c.h ? clamp((1.8 - c.h) / 0.65, 0, 1) : 0);
   const knocked = c.state === 'knocked';
   const hy = knocked ? 0.45 : 1.66 - 0.45 * crouch;
@@ -1072,14 +1113,14 @@ function updateBullets(dt) {
     const len = b.v.length() * dt;
     const dir = _v1.copy(b.v).normalize();
     const wh = world.raycast(b.p, dir, len);
-    let best = wh ? wh.t : len, hitC = null, head = false;
+    let best = wh ? wh.t : len, hitC = null, head = false, limb = false;
     for (const c of allCombatants()) {
       if (c === P || (c.state !== 'alive' && c.state !== 'knocked')) continue;
       if (c.kind === 'human' && c.phase) continue;
       const dx = c.pos.x - b.p.x, dz = c.pos.z - b.p.z;
       if (dx * dx + dz * dz > (len + 3) * (len + 3)) continue;
       const r = charRayHit(c, b.p, dir, best);
-      if (r) { best = r.t; hitC = c; head = r.head; }
+      if (r) { best = r.t; hitC = c; head = r.head; limb = r.limb; }
     }
     // dome blocks
     for (const dm of ab.domes) {
@@ -1091,7 +1132,7 @@ function updateBullets(dt) {
     spawnTracer(b.tail, end, 0xfff0a0, 0.04, 0.02);
     b.tail.copy(end);
     if (hitC) {
-      playerHit(hitC, b.dmg, head, b.head, end);
+      playerHit(hitC, b.dmg, head, b.head, end, limb);
       bullets.splice(i, 1);
     } else if (wh) {
       spawnPuff(end, 0xbbbbbb, 0.07, 0.25);
@@ -1104,13 +1145,14 @@ function updateBullets(dt) {
 }
 
 // local player's bullet hits a character
-function playerHit(c, base, head, mult, point) {
-  const dmg = base * (head ? mult : 1);
+function playerHit(c, base, head, mult, point, limb = false) {
+  const dmg = base * (head ? mult : limb ? LIMB_MULT : 1);
   match.hits++; if (head) match.heads++;
   // predicted damage number color
   let shown = dmg, col = '#ffffff';
   if (c.state === 'alive' && c.shield > 0) col = SHIELD_COLORS[c.shieldMax] || '#b05cff';
   if (c.state === 'knocked') col = '#ff7070';
+  if (limb && col === '#ffffff') col = '#b8c2cc';
   dmgNumber(point, shown, col, head);
   hitMarker(head, false);
   sfx.hit(head);
@@ -2109,7 +2151,11 @@ function botShoot(b, T, dist, spec, diff) {
   const camD = muzzle.distanceTo(camera.position);
   if (camD < 250) sfx.shot(spec.snd, 0.8, muzzle);
   if (mode === 'host') match.tr.push([r2(muzzle.x), r2(muzzle.y), r2(muzzle.z), r2(end.x), r2(end.y), r2(end.z), spec.snd]);
-  if (hit) applyDamage(T, spec.dmg * diff.dmg, false, labelOf(b), b.pos, WEAPONS[spec.drop].name);
+  if (hit) {
+    const hs = { dummy: 0, easy: 0.05, normal: 0.09, hard: 0.13, insane: 0.18 }[match.cfg.diff] || 0.09;
+    const zr = Math.random(), zHead = zr < hs, zLimb = !zHead && zr > 0.68;
+    applyDamage(T, spec.dmg * diff.dmg * (zHead ? 1.5 : zLimb ? LIMB_MULT : 1), zHead, labelOf(b), b.pos, WEAPONS[spec.drop].name);
+  }
 }
 // footsteps of other characters (3D positional, audible ~40m)
 function charSteps(c, dt) {
@@ -3250,6 +3296,20 @@ setInterval(() => { const e = $('clickLock'); if (e) e.style.display = (state ==
 // ---- automated self-test (DZT_TEST=1)
 if (process.env.DZT_TEST) {
   window.onerror = (m, s, l, c, e) => console.error('ERR', m, l, c, e && e.stack);
+  if (process.env.DZT_HITBOX) {
+    mode = 'solo'; startMatch({ diff: 'dummy', total: 4 });
+    setTimeout(() => {
+      const b = bots[0]; b.state = 'alive'; b.pos.set(0, 0, 0); b.yaw = 0; b.crouch = 0;
+      // shooter stands 10 m in FRONT of the bot (bot faces -z), shooting along +z
+      const shoot = (x, y, label) => { const r = charRayHit(b, new V3(x, y, -10), new V3(0, 0, 1), 50); console.log('HB ' + label + ' -> ' + (r ? (r.head ? 'HEAD x' + WEAPONS.vanguard.head : r.limb ? 'LIMB x' + LIMB_MULT : 'BODY x1') + ' dmg=' + (14 * (r.head ? WEAPONS.vanguard.head : r.limb ? LIMB_MULT : 1)).toFixed(1) : 'miss')); };
+      shoot(0, 1.66, 'head'); shoot(0.05, 1.25, 'chest (behind the gun?)'); shoot(0, 1.1, 'belly'); shoot(0.1, 0.5, 'leg'); shoot(0.3, 1.3, 'right arm'); shoot(-0.3, 1.2, 'left arm'); shoot(0.6, 1.2, 'beside'); shoot(0, 2.0, 'above');
+      const side = (y, label) => { const r = charRayHit(b, new V3(-10, y, 0), new V3(1, 0, 0), 50); console.log('HB side ' + label + ' -> ' + (r ? (r.head ? 'HEAD' : r.limb ? 'LIMB' : 'BODY') : 'miss')); };
+      side(1.66, 'head'); side(1.2, 'chest'); side(0.5, 'leg');
+      b.crouch = 1; shoot(0, 1.21, 'crouch head'); shoot(0, 1.66, 'crouch old-head-height');
+      ipcRenderer.send('quit');
+    }, 1500);
+    return;
+  }
   // rematch flow: match ends -> everyone back in the same room -> host starts round 2
   if (process.env.DZT_REMATCH) {
     const where = () => 'state=' + state + ' screen=' + (['lobby', 'over', 'online', 'mainMenu'].find((id) => $(id).style.display === 'flex') || 'game') + ' match=' + !!match + ' players=' + lobby.players.length + ' code=' + lobby.code + ' net=' + !!net;
