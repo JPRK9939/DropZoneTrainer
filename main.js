@@ -1,7 +1,6 @@
 'use strict';
 const { app, BrowserWindow, Menu, ipcMain } = require('electron');
 const os = require('os');
-const { WebSocketServer } = require('ws');
 
 app.commandLine.appendSwitch('disable-frame-rate-limit');
 app.commandLine.appendSwitch('disable-gpu-vsync');
@@ -23,47 +22,86 @@ function createWindow() {
 ipcMain.on('toggle-fullscreen', () => { if (win) win.setFullScreen(!win.isFullScreen()); });
 ipcMain.on('quit', () => app.quit());
 
-// ---------------- Room relay server ----------------
-// The host's game client is the authority; this server just relays messages.
-let wss = null, hostSock = null, nextId = 1;
+// ---------------- Game server (runs on this PC) ----------------
+// The relay itself lives in src/relay.js. 'Open server' starts it on port 7777 and, if
+// cloudflared is installed, a Cloudflare quick tunnel so friends anywhere can connect
+// (no account, no port forwarding, no VPN). The tunnel address is random per start.
+const fs = require('fs');
+const path = require('path');
+const { spawn, execFileSync } = require('child_process');
+const { createRelay } = require('./src/relay');
+let relay = null, tunnel = null, publicUrl = null;
 function localIPs() {
   const out = [];
   for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
   return out;
 }
-function stopServer() {
-  if (wss) { for (const c of wss.clients) try { c.close(); } catch (e) { } wss.close(); }
-  wss = null; hostSock = null;
+function findCloudflared() {
+  const cands = [
+    process.env.DZT_CLOUDFLARED,
+    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'cloudflared', 'cloudflared.exe'),
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'cloudflared', 'cloudflared.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Links', 'cloudflared.exe'),
+    path.join(path.dirname(process.execPath), 'cloudflared.exe'),
+  ].filter(Boolean);
+  for (const c of cands) if (fs.existsSync(c)) return c;
+  try { return execFileSync('where', ['cloudflared'], { encoding: 'utf8' }).split(/\r?\n/)[0].trim() || null; } catch (e) { return null; }
 }
-ipcMain.handle('host-start', (e, port) => new Promise((resolve) => {
-  stopServer();
-  nextId = 1;
-  const s = new WebSocketServer({ port, host: '0.0.0.0', perMessageDeflate: false });
-  s.on('error', (err) => resolve({ ok: false, error: String(err.message || err) }));
-  s.on('listening', () => { wss = s; resolve({ ok: true, port, ips: localIPs() }); });
-  s.on('connection', (ws) => {
-    ws.cid = -1;
-    ws.on('message', (data) => {
-      let m; try { m = JSON.parse(data.toString()); } catch (err) { return; }
-      if (m.t === 'hello-host' && !hostSock) { hostSock = ws; ws.cid = 0; ws.send(JSON.stringify({ t: 'welcome', id: 0 })); return; }
-      if (ws === hostSock) {
-        const str = JSON.stringify(m);
-        if (m.to !== undefined) { for (const c of s.clients) if (c.cid === m.to && c.readyState === 1) c.send(str); }
-        else for (const c of s.clients) if (c !== hostSock && c.cid > 0 && c.readyState === 1) c.send(str);
-        return;
+function sendStatus(extra) {
+  if (win && !win.isDestroyed()) win.webContents.send('server-status', { running: !!relay, port: relay && relay.port, ips: localIPs(), publicUrl, ...extra });
+}
+function startTunnel(port) {
+  const exe = findCloudflared();
+  if (!exe) { sendStatus({ tunnel: 'missing' }); return; }
+  publicUrl = null;
+  sendStatus({ tunnel: 'starting' });
+  tunnel = spawn(exe, ['tunnel', '--no-autoupdate', '--url', 'http://localhost:' + port], { windowsHide: true });
+  const onData = (buf) => {
+    const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(buf.toString());
+    if (m && !publicUrl) { publicUrl = m[0]; tunnelState = 'dns'; sendStatus({ tunnel: 'dns' }); waitPublic(publicUrl); }
+  };
+  tunnel.stdout.on('data', onData); tunnel.stderr.on('data', onData);
+  tunnel.on('exit', () => { tunnel = null; if (relay) { publicUrl = null; sendStatus({ tunnel: 'stopped' }); } });
+  tunnel.on('error', () => { tunnel = null; sendStatus({ tunnel: 'error' }); });
+}
+// A new quick-tunnel name takes ~1 minute to appear in DNS. A friend who tries too early can get
+// "not found" cached by Windows for minutes, so only call the address ready once it really works.
+// Checked via DNS-over-HTTPS (does not touch this PC's DNS cache), then a real request through it.
+let tunnelState = 'off';
+async function waitPublic(url) {
+  const host = url.replace(/^https:\/\//, '');
+  const t0 = Date.now();
+  while (publicUrl === url && Date.now() - t0 < 5 * 60 * 1000) {
+    try {
+      const d = await (await fetch('https://cloudflare-dns.com/dns-query?type=A&name=' + host, { headers: { accept: 'application/dns-json' } })).json();
+      if (d.Answer && d.Answer.length) {
+        const ip = d.Answer.find((a) => a.type === 1);
+        // request through the tunnel using the resolved IP (avoids this PC's negative DNS cache)
+        const ok = await new Promise((res) => {
+          const req = require('https').get({ host: ip ? ip.data : host, servername: host, headers: { Host: host }, path: '/rooms', timeout: 6000 }, (r) => { r.resume(); res(r.statusCode === 200); });
+          req.on('error', () => res(false)); req.on('timeout', () => { req.destroy(); res(false); });
+        });
+        if (ok && publicUrl === url) { tunnelState = 'ready'; sendStatus({ tunnel: 'ready' }); return; }
       }
-      if (m.t === 'join' && ws.cid < 0) { ws.cid = nextId++; ws.send(JSON.stringify({ t: 'welcome', id: ws.cid })); }
-      if (ws.cid < 0 || !hostSock || hostSock.readyState !== 1) return;
-      m.from = ws.cid;
-      hostSock.send(JSON.stringify(m));
-    });
-    ws.on('close', () => {
-      if (ws === hostSock) { hostSock = null; for (const c of s.clients) try { c.send(JSON.stringify({ t: 'closed' })); c.close(); } catch (e) { } }
-      else if (ws.cid > 0 && hostSock && hostSock.readyState === 1) hostSock.send(JSON.stringify({ t: 'leave', from: ws.cid }));
-    });
-  });
-}));
-ipcMain.handle('host-stop', () => { stopServer(); return true; });
+    } catch (e) { }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+async function stopServer() {
+  if (tunnel) { try { tunnel.kill(); } catch (e) { } tunnel = null; }
+  publicUrl = null;
+  if (relay) { const r = relay; relay = null; await r.close(); }
+}
+ipcMain.handle('server-start', async (e, port) => {
+  if (relay) { sendStatus({}); return { ok: true, port: relay.port, ips: localIPs(), publicUrl }; }
+  try { relay = await createRelay(port || 7777, process.env.DZT_TEST ? (t) => console.log('RELAY ' + t) : undefined); }
+  catch (err) { return { ok: false, error: err.code === 'EADDRINUSE' ? 'พอร์ต ' + port + ' ถูกใช้อยู่ (เปิดเกมซ้อนอยู่หรือเปล่า?)' : String(err.message || err) }; }
+  if (!process.env.DZT_NOTUNNEL) startTunnel(relay.port);
+  return { ok: true, port: relay.port, ips: localIPs(), publicUrl: null };
+});
+ipcMain.handle('server-stop', async () => { await stopServer(); sendStatus({}); return true; });
+ipcMain.handle('server-status', () => ({ running: !!relay, port: relay && relay.port, ips: localIPs(), publicUrl, tunnel: tunnel ? (publicUrl ? tunnelState : 'starting') : (findCloudflared() ? 'off' : 'missing') }));
 
 app.whenReady().then(createWindow);
-app.on('window-all-closed', () => { stopServer(); app.quit(); });
+app.on('window-all-closed', async () => { await stopServer(); app.quit(); });
+process.on('exit', () => { if (tunnel) try { tunnel.kill(); } catch (e) { } });

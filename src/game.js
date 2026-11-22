@@ -20,7 +20,19 @@ const r2 = (v) => Math.round(v * 100) / 100;
 // Settings
 // =====================================================================
 const GAME_VER = require('../package.json').version;
-const DEF_SET = { sens: 1.5, adsMult: 1.0, fov: 90, volume: 0.6, fpsCap: 0, shadows: 'normal', showFps: true, autoSprint: false, xhair: '#7dffb0', name: 'Player', lastIp: '', port: 7777 };
+// current server: set by 'เข้าเซิร์ฟเวอร์' (address from a friend) or by opening a server on this PC
+const srv = { ws: '', http: '', addr: '', local: false, ok: false };
+function serverFromAddr(input) {
+  let a = String(input || '').trim().replace(/\/+$/, '');
+  if (!a) return null;
+  let ws;
+  if (/^wss?:\/\//i.test(a)) ws = a;
+  else if (/^https?:\/\//i.test(a)) ws = a.replace(/^http/i, 'ws');
+  else if (/^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(a) || /^localhost(:\d+)?$/i.test(a)) ws = 'ws://' + (/:\d+$/.test(a) ? a : a + ':7777');
+  else ws = 'wss://' + a;
+  return { ws, http: ws.replace(/^ws/i, 'http') };
+}
+const DEF_SET = { sens: 1.5, adsMult: 1.0, fov: 90, volume: 0.6, fpsCap: 0, shadows: 'normal', showFps: true, autoSprint: false, xhair: '#7dffb0', name: 'Player', lastIp: '', lastServer: '', port: 7777, roomName: '', roomPw: '' };
 const settings = Object.assign({}, DEF_SET);
 try { Object.assign(settings, JSON.parse(localStorage.getItem('dzt_settings') || '{}')); } catch (e) { }
 const saveSettings = () => { try { localStorage.setItem('dzt_settings', JSON.stringify(settings)); } catch (e) { } };
@@ -593,7 +605,6 @@ function pauseGame() {
 function resumeGame() { showScreen(null); lockPointer(); }
 function quitToMenu() {
   if (net) { net.close(); net = null; }
-  if (mode === 'host') ipcRenderer.invoke('host-stop');
   mode = 'solo';
   clearMatch();
   match = null; state = 'menu';
@@ -1819,7 +1830,8 @@ function updateCharVisuals(dt) {
 // Networking
 // =====================================================================
 let net = null;
-const lobby = { players: [], ips: [], port: 7777 };
+const lobby = { players: [], ips: [], port: 7777, code: '', online: false, pw: '' };
+let pendingJoin = null; // { code, pw, name } chosen in the room browser
 
 function netConnect(url, onOpen) {
   const ws = new WebSocket(url);
@@ -1830,32 +1842,31 @@ function netConnect(url, onOpen) {
     if (net === n) {
       net = null;
       if (mode === 'client') { if (state === 'playing' || state === 'paused') { toast('หลุดจากห้อง', 3, 'bad'); } setLobbyStatus('การเชื่อมต่อถูกตัด'); }
+      if (mode === 'host' && lobby.online) { if (state === 'playing' || state === 'paused') toast('หลุดจากเซิร์ฟเวอร์ — เพื่อนจะหลุดจากห้อง', 4, 'bad'); setLobbyStatus('หลุดจากเซิร์ฟเวอร์ ลองสร้างห้องใหม่'); }
     }
   };
-  ws.onerror = () => { setLobbyStatus('เชื่อมต่อไม่สำเร็จ — ตรวจ IP/Port และ Firewall'); };
+  ws.onerror = () => { setLobbyStatus(lobby.online ? 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — เช็คอินเทอร์เน็ต แล้วลองใหม่' : 'เชื่อมต่อไม่สำเร็จ — ตรวจ IP/Port และ Firewall'); };
   return n;
 }
 
-async function hostRoom() {
-  mode = 'host';
-  const port = +settings.port || 7777;
-  const r = await ipcRenderer.invoke('host-start', port);
-  if (!r.ok) { mode = 'solo'; alert('เปิดห้องไม่สำเร็จ: ' + r.error); return; }
-  lobby.ips = r.ips; lobby.port = r.port;
+// online room through the free relay server
+function hostOnline() {
+  mode = 'host'; lobby.online = true; lobby.code = ''; lobby.ips = [];
   myId = 0;
   lobby.players = [{ id: 0, name: settings.name, legend: loadout.legend }];
-  net = netConnect(`ws://127.0.0.1:${port}`, (n) => n.send({ t: 'hello-host' }));
+  const room = { name: settings.roomName || ('ห้องของ ' + settings.name), pw: settings.roomPw || '', host: settings.name, ver: GAME_VER, diff: loadout.diff, total: loadout.total };
+  lobby.pw = room.pw;
+  setLobbyStatus('กำลังสร้างห้องบนเซิร์ฟเวอร์...');
   showLobby();
+  net = netConnect(srv.ws + '/host', (n) => n.send({ t: 'hello-host', room }));
 }
-function joinRoom(addr) {
-  mode = 'client';
-  let url = addr.trim();
-  if (!url.includes(':')) url += ':' + (settings.port || 7777);
-  settings.lastIp = addr.trim(); saveSettings();
-  setLobbyStatus('กำลังเชื่อมต่อ ' + url + ' ...');
-  lobby.players = []; lobby.ips = [];
+// online join by room code
+function joinOnline(code, pw) {
+  mode = 'client'; lobby.online = true; lobby.code = code.toUpperCase(); lobby.ips = [];
+  setLobbyStatus('กำลังเข้าห้อง ' + lobby.code + ' ...');
+  lobby.players = [];
   showLobby();
-  net = netConnect('ws://' + url, (n) => n.send({ t: 'join', name: settings.name, legend: loadout.legend, ver: GAME_VER }));
+  net = netConnect(srv.ws + '/join/' + lobby.code, (n) => n.send({ t: 'join', name: settings.name, legend: loadout.legend, ver: GAME_VER, pw: pw || '' }));
 }
 function broadcastLobby() {
   if (mode !== 'host' || !net) return;
@@ -1883,7 +1894,8 @@ function ensureHuman(id, name, legend) {
 const STATE_CODES = ['sky', 'alive', 'knocked', 'dead', 'out'];
 function onNet(m) {
   switch (m.t) {
-    case 'welcome': myId = m.id; if (P) P.id = myId; break;
+    case 'welcome': myId = m.id; if (P) P.id = myId; if (mode === 'host' && lobby.online) showLobby(); break;
+    case 'room': lobby.code = m.code; break;
     // ---------- host receives ----------
     case 'join':
       if (mode !== 'host') break;
@@ -1933,7 +1945,11 @@ function onNet(m) {
     case 'lobby':
       lobby.players = m.players; renderLobby(m.cfg); setLobbyStatus('เชื่อมต่อแล้ว — รอโฮสต์เริ่มเกม');
       break;
-    case 'reject': setLobbyStatus('เข้าไม่ได้: ' + m.msg); break;
+    case 'reject':
+      if (mode === 'host' && m.msg === 'retry') { if (net) net.close(); net = null; hostOnline(); break; }
+      setLobbyStatus('เข้าไม่ได้: ' + m.msg);
+      if (m.pw && mode === 'client' && lobby.online) { const code = lobby.code; quitToMenu(); openOnline(); askPassword({ code, name: 'ห้อง ' + code }, m.msg); }
+      break;
     case 'start':
       if (mode !== 'client') break;
       loadout.diff = m.cfg.diff;
@@ -2521,7 +2537,7 @@ function loop(t) {
 // =====================================================================
 // Menus
 // =====================================================================
-const screens = ['mainMenu', 'setup', 'lobby', 'settings', 'controls', 'pause', 'over'];
+const screens = ['mainMenu', 'setup', 'online', 'lobby', 'settings', 'controls', 'pause', 'over'];
 let settingsReturn = 'mainMenu', setupMode = 'solo';
 function showScreen(id) {
   for (const s of screens) $(s).style.display = s === id ? 'flex' : 'none';
@@ -2529,11 +2545,12 @@ function showScreen(id) {
 }
 function buildSetup(kind) {
   setupMode = kind;
-  $('setupTitle').textContent = kind === 'solo' ? 'เล่นคนเดียว' : kind === 'host' ? 'สร้างห้อง' : 'เข้าร่วมห้อง';
-  $('roomOpts').style.display = kind === 'join' ? 'none' : '';
+  $('setupTitle').textContent = { solo: 'เล่นคนเดียว', host: 'สร้างห้องออนไลน์', lanhost: 'เปิดห้อง LAN', join: 'เข้าห้องด้วย IP', ojoin: 'เข้าร่วม ' + (pendingJoin ? pendingJoin.name : 'ห้อง') }[kind];
+  $('roomOpts').style.display = kind === 'solo' || kind === 'host' || kind === 'lanhost' ? '' : 'none';
+  $('hostOpts').style.display = kind === 'host' ? '' : 'none';
   $('joinOpts').style.display = kind === 'join' ? '' : 'none';
-  $('btnGo').textContent = kind === 'solo' ? 'เริ่มเกม ▶' : kind === 'host' ? 'เปิดห้อง ▶' : 'เข้าร่วม ▶';
-  $('ipInput').value = settings.lastIp || '';
+  $('btnGo').textContent = kind === 'solo' ? 'เริ่มเกม ▶' : kind === 'host' || kind === 'lanhost' ? 'เปิดห้อง ▶' : 'เข้าร่วม ▶';
+  $('roomName').value = settings.roomName || ''; $('roomName').placeholder = 'ห้องของ ' + settings.name; $('roomPw').value = settings.roomPw || '';
   // legends
   $('legendGrid').innerHTML = LEGENDS.map((l) => `<div class="lcard ${l.id === loadout.legend ? 'sel' : ''}" data-id="${l.id}" style="--c:${l.color}"><div class="lic">${l.icon}</div><div class="ln">${l.name}</div><div class="lr">${l.role}</div></div>`).join('');
   for (const el of document.querySelectorAll('.lcard')) el.onclick = () => { loadout.legend = el.dataset.id; sfx.init(); sfx.click(); buildSetup(setupMode); };
@@ -2560,11 +2577,16 @@ function wStats() {
   $('wStats').innerHTML = f(WEAPONS[loadout.w1]) + '<br>' + f(WEAPONS[loadout.w2]);
 }
 function showLobby() {
-  $('lobbyHostInfo').style.display = mode === 'host' ? '' : 'none';
+  $('lobbyHostInfo').style.display = mode === 'host' && !lobby.online ? '' : 'none';
+  const showCode = lobby.online && lobby.code;
+  $('lobbyCode').style.display = showCode ? '' : 'none';
+  if (showCode) $('lobbyCode').innerHTML = '<div style="opacity:.7">รหัสห้อง' + (mode === 'host' && lobby.pw ? ' · 🔒 มีรหัสผ่าน' : '') + '</div><span class="code">' + lobby.code + '</span><button class="ghost" id="btnCopyCode">คัดลอก</button>';
+  if (showCode) $('btnCopyCode').onclick = () => { require('electron').clipboard.writeText(lobby.code); toast('คัดลอกรหัสห้องแล้ว', 1.2); $('btnCopyCode').textContent = 'คัดลอกแล้ว ✓'; };
   $('btnLobbyStart').style.display = mode === 'host' ? '' : 'none';
   if (mode === 'host') {
     $('lobbyIps').innerHTML = (lobby.ips.length ? lobby.ips : ['(ไม่พบ IP)']).map((ip) => `<code>${ip}:${lobby.port}</code>`).join(' ');
-    setLobbyStatus('ห้องเปิดแล้ว — ให้เพื่อนกด "เข้าร่วมห้อง" แล้วใส่ IP ด้านบน');
+    if (lobby.online) { if (lobby.code) setLobbyStatus('ห้องเปิดแล้ว — เพื่อนกด "เล่นออนไลน์" แล้วเลือกห้องนี้จากรายการ หรือใส่รหัส ' + lobby.code + (lobby.pw ? ' (และรหัสผ่าน)' : '')); }
+    else setLobbyStatus('ห้อง LAN เปิดแล้ว — ให้เพื่อนเลือก "เข้าห้องด้วย IP" แล้วใส่ IP ด้านบน');
     renderLobby({ diff: loadout.diff, total: loadout.total });
   } else renderLobby(null);
   showScreen('lobby');
@@ -2611,19 +2633,125 @@ $('nameInput').value = settings.name;
 $('nameInput').oninput = () => { settings.name = $('nameInput').value.slice(0, 16) || 'Player'; saveSettings(); };
 $('verText').textContent = 'เวอร์ชัน v' + GAME_VER + ' · ทุกคนในห้องต้องใช้เวอร์ชันเดียวกัน';
 $('btnSolo').onclick = () => { sfx.init(); buildSetup('solo'); };
-$('btnHost').onclick = () => { sfx.init(); buildSetup('host'); };
-$('btnJoin').onclick = () => { sfx.init(); buildSetup('join'); };
+$('btnOnline').onclick = () => { sfx.init(); openOnline(); };
+// ---------------- Online: server + room browser ----------------
+let roomsCache = [];
+function openOnline() { $('pwBox').style.display = 'none'; $('srvInput').value = srv.addr || settings.lastServer || ''; showScreen('online'); ipcRenderer.invoke('server-status').then(onServerStatus); if (srv.http) refreshRooms(); else renderServerUI(); }
+function connectServer(addr, local) {
+  const s = serverFromAddr(addr);
+  if (!s) { toast('ใส่ที่อยู่เซิร์ฟเวอร์ก่อน', 1.5); $('srvInput').focus(); return; }
+  srv.ws = s.ws; srv.http = s.http; srv.addr = addr.trim(); srv.local = !!local; srv.ok = false;
+  if (!local) { settings.lastServer = srv.addr; saveSettings(); }
+  refreshRooms();
+}
+function renderServerUI() {
+  $('roomSect').style.display = srv.ok ? '' : 'none';
+  if (!srv.http) { const st = $('srvStatus'); st.className = 'srv'; st.textContent = 'ยังไม่ได้เข้าเซิร์ฟเวอร์ — ใส่ที่อยู่ที่เพื่อนส่งมา หรือเปิดเซิร์ฟเวอร์เองด้านล่าง'; }
+}
+// this PC's own server (started from the game, runs until you close it or the game)
+let myServer = { running: false };
+function onServerStatus(st) {
+  myServer = st || { running: false };
+  const box = $('myServer');
+  $('btnSrvOpen').style.display = myServer.running ? 'none' : '';
+  $('btnSrvStop').style.display = myServer.running ? '' : 'none';
+  if (!myServer.running) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  const pub = myServer.publicUrl ? myServer.publicUrl.replace(/^https:\/\//, '') : '';
+  let h = '<b>🖥 เซิร์ฟเวอร์ของคุณเปิดอยู่</b><br>';
+  const pubReady = pub && myServer.tunnel !== 'dns';
+  if (pub && !pubReady) h += '<span style="opacity:.6">ที่อยู่สำหรับเพื่อน: <code style="color:#aaa">' + pub + '</code></span><br><span style="color:#ffd060">⏳ กำลังเตรียมที่อยู่ให้เพื่อนเข้าได้ (ประมาณ 1 นาที) — รอให้ขึ้น ✅ ก่อนค่อยส่งให้เพื่อน</span><br>';
+  else if (pub) h += '✅ ส่งที่อยู่นี้ให้เพื่อน (เล่นได้จากทุกที่): <code>' + pub + '</code><button class="ghost" id="btnCopySrv">คัดลอก</button><br>';
+  else if (myServer.tunnel === 'missing') h += '<span style="color:#ffb060">ไม่พบโปรแกรม cloudflared — เพื่อนที่อยู่คนละที่จะเข้าไม่ได้ (ติดตั้งด้วยคำสั่ง <code>winget install Cloudflare.cloudflared</code> แล้วเปิดเซิร์ฟเวอร์ใหม่)</span><br>';
+  else if (myServer.tunnel === 'starting') h += 'กำลังสร้างที่อยู่สำหรับเพื่อนที่อยู่คนละที่... (ประมาณ 5-15 วิ)<br>';
+  else if (myServer.tunnel === 'stopped' || myServer.tunnel === 'error') h += '<span style="color:#ffb060">ทางเชื่อมสำหรับเพื่อนคนละที่หลุด — กดปิดแล้วเปิดเซิร์ฟเวอร์ใหม่</span><br>';
+  h += '<span style="opacity:.75">เพื่อนที่อยู่ Wi-Fi เดียวกันใช้: ' + (myServer.ips || []).map((ip) => '<code>' + ip + '</code>').join(' ') + '</span>';
+  box.innerHTML = h;
+  if (pubReady) $('btnCopySrv').onclick = () => { require('electron').clipboard.writeText(pub); $('btnCopySrv').textContent = 'คัดลอกแล้ว ✓'; };
+}
+ipcRenderer.on('server-status', (e, st) => { onServerStatus(st); if (process.env.DZT_TEST) console.log('SRVSTATUS tunnel=' + st.tunnel + ' url=' + st.publicUrl); });
+$('btnSrvConnect').onclick = () => connectServer($('srvInput').value, false);
+$('srvInput').onkeydown = (e) => { if (e.key === 'Enter') $('btnSrvConnect').onclick(); };
+$('btnSrvOpen').onclick = async () => {
+  sfx.click();
+  $('btnSrvOpen').disabled = true;
+  const r = await ipcRenderer.invoke('server-start', +settings.port || 7777);
+  $('btnSrvOpen').disabled = false;
+  if (!r.ok) { toast('เปิดเซิร์ฟเวอร์ไม่สำเร็จ: ' + r.error, 3, 'bad'); return; }
+  onServerStatus({ running: true, port: r.port, ips: r.ips, publicUrl: r.publicUrl, tunnel: 'starting' });
+  connectServer('127.0.0.1:' + r.port, true);
+  $('srvInput').value = '';
+};
+$('btnSrvStop').onclick = async () => {
+  if (!confirm('ปิดเซิร์ฟเวอร์? ทุกห้องบนเซิร์ฟเวอร์นี้จะปิด และเพื่อนจะหลุด')) return;
+  await ipcRenderer.invoke('server-stop');
+  if (srv.local) { srv.ws = srv.http = srv.addr = ''; srv.ok = false; srv.local = false; roomsCache = []; renderRooms(); }
+  onServerStatus({ running: false }); renderServerUI();
+};
+async function refreshRooms() {
+  const st = $('srvStatus'); st.className = 'srv'; st.textContent = 'กำลังเชื่อมต่อเซิร์ฟเวอร์...';
+  const t0 = performance.now();
+  try {
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 8000);
+    if (!srv.http) { renderServerUI(); return; }
+    const r = await fetch(srv.http + '/rooms', { signal: ctl.signal, cache: 'no-store' }); clearTimeout(to);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    roomsCache = await r.json();
+    srv.ok = true;
+    st.className = 'srv ok'; st.textContent = '● อยู่ในเซิร์ฟเวอร์ ' + (srv.local ? 'ของคุณเอง' : srv.addr) + ' · ping ~' + Math.round(performance.now() - t0) + ' ms · เปิดอยู่ ' + roomsCache.length + ' ห้อง';
+  } catch (e) { roomsCache = []; srv.ok = false; st.className = 'srv bad'; st.textContent = '● เข้าเซิร์ฟเวอร์ ' + srv.addr + ' ไม่ได้ — เช็คที่อยู่ว่าถูกไหม เซิร์ฟเวอร์ยังเปิดอยู่ไหม (ถ้าเพื่อนเพิ่งเปิดเซิร์ฟเวอร์ ให้รอเขาขึ้น ✅ ก่อน) แล้วกดรีเฟรช'; }
+  $('roomSect').style.display = srv.ok ? '' : 'none';
+  renderRooms();
+}
+function renderRooms() {
+  const el = $('roomList');
+  if (!roomsCache.length) { el.innerHTML = '<div class="roomEmpty">ยังไม่มีห้องเปิด — กด "+ สร้างห้อง" เพื่อเปิดห้องเอง</div>'; return; }
+  el.innerHTML = roomsCache.map((r, i) => {
+    const bad = r.ver !== GAME_VER, dis = bad || r.started;
+    const why = r.started ? 'กำลังเล่นอยู่' : bad ? 'คนละเวอร์ชัน (v' + escapeHtml(r.ver) + ')' : 'รอผู้เล่น';
+    return '<div class="room' + (dis ? ' dis' : '') + '" data-i="' + i + '"><div><b>' + (r.locked ? '🔒 ' : '') + escapeHtml(r.name || r.code) + '</b><small>โฮสต์: ' + escapeHtml(r.host) + ' · ' + why + '</small></div>' +
+      '<div>👤 ' + r.players + '</div><div>' + ((DIFFS[r.diff] && DIFFS[r.diff].name) || r.diff) + '</div><code>' + r.code + '</code></div>';
+  }).join('');
+  for (const row of el.querySelectorAll('.room')) row.onclick = () => {
+    const r = roomsCache[+row.dataset.i]; if (!r) return;
+    if (r.started) { toast('ห้องนี้เริ่มเกมไปแล้ว', 1.5); return; }
+    if (r.ver !== GAME_VER) { toast('ห้องนี้ใช้ v' + r.ver + ' แต่เกมคุณเป็น v' + GAME_VER, 2.5, 'bad'); return; }
+    sfx.click();
+    if (r.locked) askPassword(r); else startJoin({ code: r.code, pw: '', name: r.name || r.code });
+  };
+}
+function askPassword(r, msg) {
+  pendingJoin = { code: r.code, pw: '', name: r.name || r.code };
+  $('pwTitle').textContent = '🔒 ' + (r.name || r.code) + ' — ' + (msg || 'ใส่รหัสผ่านห้อง');
+  $('pwBox').style.display = ''; $('pwInput').value = ''; $('pwInput').focus();
+}
+function startJoin(j) { pendingJoin = j; buildSetup('ojoin'); }
+$('btnPwOk').onclick = () => { if (!pendingJoin) return; const pw = $('pwInput').value; if (!pw) { $('pwInput').focus(); return; } $('pwBox').style.display = 'none'; startJoin({ ...pendingJoin, pw }); };
+$('pwInput').onkeydown = (e) => { if (e.key === 'Enter') $('btnPwOk').onclick(); };
+$('btnPwCancel').onclick = () => { $('pwBox').style.display = 'none'; pendingJoin = null; };
+$('btnCreateRoom').onclick = () => { if (!srv.ok) { toast('เข้าเซิร์ฟเวอร์ก่อน', 1.5); return; } sfx.click(); buildSetup('host'); };
+$('btnJoinCode').onclick = () => {
+  const code = $('codeInput').value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,6}$/.test(code)) { toast('ใส่รหัสห้อง 5 ตัว เช่น K7QX2', 2); $('codeInput').focus(); return; }
+  const r = roomsCache.find((x) => x.code === code);
+  if (r && r.locked) askPassword(r); else startJoin({ code, pw: '', name: r ? (r.name || code) : code });
+};
+$('codeInput').onkeydown = (e) => { if (e.key === 'Enter') $('btnJoinCode').onclick(); };
+$('btnRefreshRooms').onclick = () => refreshRooms();
+$('btnOnlineBack').onclick = () => showScreen('mainMenu');
+setInterval(() => { if ($('online').style.display === 'flex' && $('pwBox').style.display === 'none' && srv.http) refreshRooms(); }, 10000);
 $('btnSettings').onclick = () => buildSettings('mainMenu');
 $('btnControls').onclick = () => showScreen('controls');
 $('btnQuit').onclick = () => ipcRenderer.send('quit');
-$('btnBack').onclick = () => showScreen('mainMenu');
+$('btnBack').onclick = () => { if (setupMode === 'solo') showScreen('mainMenu'); else openOnline(); };
 $('btnSetBack').onclick = () => showScreen(settingsReturn);
 $('btnCtrlBack').onclick = () => showScreen('mainMenu');
 $('btnGo').onclick = () => {
   sfx.init();
   if (setupMode === 'solo') { mode = 'solo'; myId = 0; startMatch({ diff: loadout.diff, total: loadout.total }); }
-  else if (setupMode === 'host') hostRoom();
-  else { const ip = $('ipInput').value.trim(); if (!ip) { alert('ใส่ IP ของโฮสต์ก่อน'); return; } joinRoom(ip); }
+  else if (setupMode === 'host') { settings.roomName = $('roomName').value.trim(); settings.roomPw = $('roomPw').value; saveSettings(); hostOnline(); }
+  else if (setupMode === 'ojoin') { if (pendingJoin) joinOnline(pendingJoin.code, pendingJoin.pw); }
+
 };
 $('btnLobbyStart').onclick = () => {
   if (mode !== 'host') return;
@@ -2631,7 +2759,7 @@ $('btnLobbyStart').onclick = () => {
   net && net.send({ t: 'start', cfg, players: lobby.players });
   startMatch(cfg);
 };
-$('btnLobbyLeave').onclick = () => quitToMenu();
+$('btnLobbyLeave').onclick = () => { const wasOnline = lobby.online; quitToMenu(); if (wasOnline) openOnline(); };
 $('btnResume').onclick = () => resumeGame();
 $('btnPauseSettings').onclick = () => buildSettings('pause');
 $('btnPauseQuit').onclick = () => quitToMenu();
@@ -2649,8 +2777,15 @@ setInterval(() => { const e = $('clickLock'); if (e) e.style.display = (state ==
 // ---- automated self-test (DZT_TEST=1)
 if (process.env.DZT_TEST) {
   window.onerror = (m, s, l, c, e) => console.error('ERR', m, l, c, e && e.stack);
-  if (process.env.DZT_NET === 'host') { hostRoom(); setTimeout(() => $('btnLobbyStart').onclick(), 5000); }
-  else if (process.env.DZT_NET === 'client') { settings.name = 'Friend'; joinRoom('127.0.0.1:7777'); }
+  if (process.env.DZT_SRVUI) { settings.name = 'PRK'; openOnline(); setTimeout(() => $('btnSrvOpen').onclick(), 800); setTimeout(() => console.log('SRVUI ver=' + GAME_VER + ' running=' + myServer.running + ' tunnel=' + myServer.tunnel + ' url=' + myServer.publicUrl + ' srvOk=' + srv.ok), 15000); return; }
+  if (process.env.DZT_NET === 'host') { if (process.env.DZT_SERVER || process.env.DZT_OWNSRV) { settings.name = 'HostTest'; settings.roomName = 'Test Room'; settings.roomPw = process.env.DZT_PW || ''; if (process.env.DZT_OWNSRV) { openOnline(); $('btnSrvOpen').onclick().then(() => setTimeout(() => hostOnline(), 800)); } else { connectServer(process.env.DZT_SERVER); setTimeout(() => hostOnline(), 800); } } setTimeout(() => { console.log('TEST lobby code=' + lobby.code + ' status=' + $('lobbyStatus').textContent); $('btnLobbyStart').onclick(); }, +(process.env.DZT_START || 5000)); }
+  else if (process.env.DZT_NET === 'client') {
+    settings.name = 'Friend';
+    if (process.env.DZT_SERVER) {
+      openOnline(); connectServer(process.env.DZT_SERVER);
+      setTimeout(() => { console.log('TEST rooms=' + JSON.stringify(roomsCache) + ' srv=' + $('srvStatus').textContent); const r = roomsCache[0]; if (!r) return; if (process.env.DZT_TRYPW !== undefined) joinOnline(r.code, process.env.DZT_TRYPW); else { $('roomList').querySelector('.room').onclick(); setTimeout(() => $('btnGo').onclick(), 200); } setTimeout(() => console.log('TEST joinStatus=' + $('lobbyStatus').textContent + ' players=' + lobby.players.length + ' online=' + ($('online').style.display) + ' pwBox=' + $('pwBox').style.display + ' pwTitle=' + $('pwTitle').textContent), 1500); }, 1500);
+    }
+  }
   else { mode = 'solo'; startMatch({ diff: process.env.DZT_DIFF || 'hard', total: 60 }); }
   let ticks = 0;
   { const gl = renderer.getContext(); const ext = gl.getExtension('WEBGL_debug_renderer_info'); console.log('GPU ' + (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '?') + ' dpr=' + devicePixelRatio + ' size=' + innerWidth + 'x' + innerHeight); }
