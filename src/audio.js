@@ -126,10 +126,11 @@ class Sfx {
     if (verb > 0 && this.verb) { const s = c.createGain(); s.gain.value = Math.min(1.2, verb); g.connect(s).connect(this.verb); }
     return { n: g, d: delay };
   }
-  _noise(bus, { dur, freq, q = 1, type = 'bandpass', gain = 0.5, attack = 0.002, delay = 0 }) {
+  _noise(bus, { dur, freq, freq2, q = 1, type = 'bandpass', gain = 0.5, attack = 0.002, delay = 0 }) {
     const c = this.ctx, t = c.currentTime + delay + bus.d;
     const src = c.createBufferSource(); src.buffer = this.noise;
-    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    if (freq2) f.frequency.exponentialRampToValueAtTime(Math.max(30, freq2), t + dur);
     const g = c.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(gain, t + attack);
@@ -190,6 +191,31 @@ class Sfx {
   click() { if (!this._ok()) return; this._tone(this._bus(null, 1), { freq: 900, dur: 0.03, type: 'square', gain: 0.04 }); }
   land(pos = null, vol = 1) { if (pos) vol *= falloff('land', this.distTo(pos)); if (vol < 0.01 || !this._ok(pos)) return; this._noise(this._bus(pos, vol), { dur: 0.12, freq: 300, type: 'lowpass', gain: 0.4 }); }
   pad() { if (!this._ok()) return; this._tone(this._bus(null, 1), { freq: 180, freq2: 900, dur: 0.45, type: 'square', gain: 0.08 }); }
+  // ---------------- skill sounds ----------------
+  _sk(pos, vol, verb) { if (pos) vol *= falloff('boom', this.distTo(pos)); if (vol < 0.01 || !this._ok(pos)) return null; return this._bus(pos, vol, verb); }
+  // VEX: cable fires (thunk + metallic zip)
+  grapple(pos = null) { const b = this._sk(pos, 1, 0.15); if (!b) return; this._noise(b, { dur: 0.06, freq: 600, type: 'lowpass', gain: 0.6 }); this._tone(b, { freq: 1800, freq2: 500, dur: 0.35, type: 'sawtooth', gain: 0.06 }); this._noise(b, { dur: 0.4, freq: 5000, freq2: 1200, q: 3, gain: 0.25, delay: 0.02 }); }
+  grappleHit(pos = null) { const b = this._sk(pos, 1, 0.1); if (!b) return; this._noise(b, { dur: 0.08, freq: 2800, q: 2, gain: 0.4 }); this._tone(b, { freq: 900, freq2: 700, dur: 0.12, type: 'square', gain: 0.05 }); }
+  padDeploy(pos = null) { const b = this._sk(pos, 1, 0.2); if (!b) return; this._noise(b, { dur: 0.1, freq: 400, type: 'lowpass', gain: 0.6 }); this._tone(b, { freq: 120, freq2: 480, dur: 0.6, type: 'square', gain: 0.06, delay: 0.08 }); this._tone(b, { freq: 600, freq2: 1200, dur: 0.4, type: 'sine', gain: 0.08, delay: 0.25 }); }
+  padLaunch(pos = null) { const b = this._sk(pos, 1, 0.25); if (!b) return; this._tone(b, { freq: 90, freq2: 40, dur: 0.3, type: 'sine', gain: 0.7 }); this._tone(b, { freq: 220, freq2: 1300, dur: 0.45, type: 'triangle', gain: 0.18 }); this._noise(b, { dur: 0.5, freq: 800, freq2: 4000, gain: 0.25 }); }
+  // PULSE: sonar ping with echoes / deep overwatch sweep
+  sonar(pos = null) { const b = this._sk(pos, 1, 0.5); if (!b) return; for (let i = 0; i < 4; i++) this._tone(b, { freq: 1480, freq2: 1420, dur: 0.5, type: 'sine', gain: 0.22 / (1 + i * 1.6), delay: i * 0.16 }); this._tone(b, { freq: 2960, dur: 0.1, type: 'sine', gain: 0.05 }); }
+  overwatch(pos = null) { const b = this._sk(pos, 1, 0.7); if (!b) return; this._tone(b, { freq: 55, freq2: 160, dur: 1.4, type: 'sawtooth', gain: 0.12 }); this._tone(b, { freq: 110, freq2: 320, dur: 1.4, type: 'sine', gain: 0.25 }); for (let i = 0; i < 3; i++) this._tone(b, { freq: 1200, freq2: 1150, dur: 0.6, type: 'sine', gain: 0.12, delay: 0.4 + i * 0.3 }); }
+  // BLITZ: stim injection hiss + heartbeat / incoming shell whistle
+  stim(pos = null) { const b = this._sk(pos, 1, 0.1); if (!b) return; this._noise(b, { dur: 0.45, freq: 6000, freq2: 2500, type: 'highpass', gain: 0.35 }); for (const d of [0.25, 0.5, 0.9, 1.15]) this._tone(b, { freq: 70, freq2: 40, dur: 0.14, type: 'sine', gain: 0.55, delay: d }); }
+  whistle(pos = null) { const b = this._sk(pos, 0.9, 0.3); if (!b) return; this._tone(b, { freq: 2600, freq2: 700, dur: 0.45, type: 'sine', gain: 0.14 }); this._noise(b, { dur: 0.45, freq: 3000, freq2: 900, q: 4, gain: 0.12 }); }
+  barrageCall(pos = null) { const b = this._sk(pos, 1, 0.4); if (!b) return; for (let i = 0; i < 3; i++) this._tone(b, { freq: 880, dur: 0.12, type: 'square', gain: 0.07, delay: i * 0.18 }); this._tone(b, { freq: 440, freq2: 220, dur: 0.6, type: 'sawtooth', gain: 0.06, delay: 0.55 }); }
+  // BASTION: shield power-up hum + shimmer / wall rising rumble
+  domeUp(pos = null) { const b = this._sk(pos, 1, 0.4); if (!b) return; this._tone(b, { freq: 160, freq2: 640, dur: 0.6, type: 'sawtooth', gain: 0.08 }); this._tone(b, { freq: 320, freq2: 1280, dur: 0.6, type: 'sine', gain: 0.14 }); this._noise(b, { dur: 0.9, freq: 7000, type: 'highpass', gain: 0.12, attack: 0.3 }); }
+  domeHit(pos = null) { const b = this._sk(pos, 0.7, 0.2); if (!b) return; this._tone(b, { freq: 1900, freq2: 1300, dur: 0.12, type: 'sine', gain: 0.08 }); }
+  wallUp(pos = null) { const b = this._sk(pos, 1, 0.4); if (!b) return; this._noise(b, { dur: 0.8, freq: 200, type: 'lowpass', gain: 0.6, attack: 0.1 }); this._tone(b, { freq: 70, freq2: 95, dur: 0.9, type: 'square', gain: 0.07 }); this._tone(b, { freq: 500, freq2: 900, dur: 0.5, type: 'sine', gain: 0.1, delay: 0.3 }); }
+  // PHASE: reverse whoosh into the void / blink zap
+  phaseIn(pos = null) { const b = this._sk(pos, 1, 0.5); if (!b) return; this._noise(b, { dur: 0.5, freq: 400, freq2: 5000, gain: 0.45, attack: 0.45 }); this._tone(b, { freq: 300, freq2: 900, dur: 0.6, type: 'triangle', gain: 0.1 }); this._tone(b, { freq: 303, freq2: 910, dur: 0.6, type: 'triangle', gain: 0.1 }); }
+  blink(pos = null) { const b = this._sk(pos, 1, 0.35); if (!b) return; this._tone(b, { freq: 2400, freq2: 180, dur: 0.22, type: 'square', gain: 0.08 }); this._noise(b, { dur: 0.25, freq: 6000, freq2: 600, gain: 0.4 }); this._tone(b, { freq: 120, freq2: 60, dur: 0.2, type: 'sine', gain: 0.4, delay: 0.05 }); }
+  // MEND: drone chirps + hum / supply drop incoming + thud
+  droneUp(pos = null) { const b = this._sk(pos, 1, 0.2); if (!b) return; this._tone(b, { freq: 900, freq2: 1600, dur: 0.12, type: 'sine', gain: 0.15 }); this._tone(b, { freq: 1200, freq2: 2000, dur: 0.12, type: 'sine', gain: 0.15, delay: 0.14 }); this._noise(b, { dur: 0.9, freq: 220, q: 6, gain: 0.25, attack: 0.2, delay: 0.1 }); }
+  supplyCall(pos = null) { const b = this._sk(pos, 1, 0.5); if (!b) return; this._tone(b, { freq: 660, dur: 0.15, type: 'triangle', gain: 0.12 }); this._tone(b, { freq: 990, dur: 0.25, type: 'triangle', gain: 0.12, delay: 0.16 }); this._noise(b, { dur: 2.2, freq: 300, freq2: 2500, gain: 0.25, attack: 1.8, delay: 0.3 }); }
+  thud(pos = null) { const b = this._sk(pos, 1, 0.3); if (!b) return; this._tone(b, { freq: 80, freq2: 30, dur: 0.4, type: 'sine', gain: 0.8 }); this._noise(b, { dur: 0.35, freq: 300, type: 'lowpass', gain: 0.6 }); }
   blocked(vol = 1) { if (!this._ok()) return; this._tone(this._bus(null, vol), { freq: 2200, freq2: 1600, dur: 0.05, type: 'sine', gain: 0.1 }); }
 }
 module.exports = Sfx;

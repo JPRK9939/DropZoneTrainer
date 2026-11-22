@@ -6,6 +6,7 @@ const World = require('./world');
 const Sfx = require('./audio');
 const Robots = require('./robots');
 const Items = require('./items');
+const SkillFx = require('./skillfx');
 
 const V3 = THREE.Vector3;
 const $ = (id) => document.getElementById(id);
@@ -82,6 +83,7 @@ const vmSun = new THREE.DirectionalLight(0xffffff, 1.5); vmSun.position.set(1, 2
 
 const sky = require('./sky').createSky(scene, new V3(110, 75, -70).normalize());
 const world = new World(scene);
+const fx = SkillFx.create(scene, world);
 world.build();
 world.mergeStatic();
 const sfx = new Sfx();
@@ -143,6 +145,7 @@ const G = {
   unitZ: new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), sphere: new THREE.SphereGeometry(1, 16, 12),
   dbox: new THREE.BoxGeometry(0.9, 0.55, 0.6),
 };
+const phaseGhostMat = new THREE.MeshBasicMaterial({ color: 0xb36bff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
 const xrayMat = new THREE.MeshBasicMaterial({ color: 0xff3030, transparent: true, opacity: 0.5, depthTest: false, depthWrite: false });
 const gunMat = new THREE.MeshLambertMaterial({ color: 0x26282c });
 const skinMat = new THREE.MeshLambertMaterial({ color: 0xd8b48c });
@@ -179,7 +182,11 @@ function makeCharMesh(opts, tag) {
   const sh = new THREE.Mesh(G.barFill, new THREE.MeshBasicMaterial({ color: 0xb05cff })); sh.position.set(-0.45, 0.035, 0.001); sh.scale.set(0.9, 0.05, 1);
   const hp = new THREE.Mesh(G.barFill, new THREE.MeshBasicMaterial({ color: 0xffffff })); hp.position.set(-0.45, -0.035, 0.001); hp.scale.set(0.9, 0.05, 1);
   bar.add(bg, sh, hp); bar.visible = false; scene.add(bar);
-  return { g, r, xray, bar, shFill: sh, hpFill: hp, tag: tagS };
+  // purple ghost shown while phased (body hidden)
+  const ghost = new THREE.Group();
+  const gb = new THREE.Mesh(G.xb, phaseGhostMat); gb.position.y = 0.75; const gh = new THREE.Mesh(G.xh, phaseGhostMat); gh.position.y = 1.68;
+  ghost.add(gb, gh); ghost.visible = false; g.add(ghost);
+  return { g, r, xray, bar, shFill: sh, hpFill: hp, tag: tagS, ghost };
 }
 const LEGEND_IDS = LEGENDS.map((l) => l.id);
 const hexOf = (css) => new THREE.Color(css).getHex();
@@ -614,7 +621,8 @@ function clearMatch() {
   ab = { domes: [], pads: [], strikes: [], walls: [], drops: [] };
   for (const n of nades) scene.remove(n.mesh); nades.length = 0;
   for (const sm of smokes) scene.remove(sm.pts); smokes.length = 0;
-  if (rope) { scene.remove(rope); rope = null; }
+  if (rope) { rope.remove(); rope = null; }
+  fx.clear();
   if (P) { for (const w of P.weapons) if (w) vmScene.remove(w.model.group); vmScene.remove(P.fists.model.group); }
   clearFloorItems();
   ringMesh.visible = ringNextMesh.visible = false;
@@ -952,13 +960,12 @@ function updateGrapple(dt) {
   const dx = g.p.x - ex, dy = g.p.y - ey, dz = g.p.z - ez, d = Math.hypot(dx, dy, dz);
   if (d < 1.6 || g.t > 1.4 || (pressed.Space && g.t > 0.1) || P.state !== 'alive') {
     if (pressed.Space) P.vel.y += 4;
-    P.grapple = null; if (rope) rope.visible = false; return;
+    P.grapple = null; if (rope) rope.set(null, null, false); return;
   }
   P.vel.x += dx / d * 55 * dt; P.vel.y += dy / d * 55 * dt; P.vel.z += dz / d * 55 * dt;
   const s = P.vel.length(); if (s > 25) P.vel.multiplyScalar(25 / s);
-  if (!rope) { rope = new THREE.Mesh(G.unitZ, new THREE.MeshBasicMaterial({ color: 0xffb060 })); scene.add(rope); }
-  const a = new V3(ex, ey - 0.35, ez);
-  rope.visible = true; rope.position.copy(a); rope.lookAt(g.p); rope.scale.set(0.03, 0.03, a.distanceTo(g.p));
+  if (!rope) rope = fx.grappleRope();
+  rope.set(new V3(ex + Math.cos(P.yaw) * 0.25, ey - 0.4, ez - Math.sin(P.yaw) * 0.25), g.p, true);
 }
 
 // ---------------------------------------------------------------------
@@ -1132,7 +1139,7 @@ function updateBullets(dt) {
     // dome blocks
     for (const dm of ab.domes) {
       const a = b.p.distanceTo(dm.pos) < dm.r, e = _v2.copy(b.p).addScaledVector(dir, best).distanceTo(dm.pos) < dm.r;
-      if (a !== e) { const end = _v2.clone(); spawnTracer(b.tail, end, 0xfff0a0, 0.04); spawnPuff(end, 0x80c0ff, 0.15); bullets.splice(i, 1); hitC = 'x'; break; }
+      if (a !== e) { const end = _v2.clone(); spawnTracer(b.tail, end, 0xfff0a0, 0.04); spawnPuff(end, 0x80c0ff, 0.15); if (dm.fxo) dm.fxo.hit(); sfx.domeHit(end); bullets.splice(i, 1); hitC = 'x'; break; }
     }
     if (hitC === 'x') continue;
     const end = _v2.copy(b.p).addScaledVector(dir, best);
@@ -1353,7 +1360,7 @@ function updateLootBoxes(dt) {
     const b = lootBoxes[i];
     if (b.falling) {
       b.pos.y -= 25 * dt;
-      if (b.pos.y <= b.groundY) { b.pos.y = b.groundY; b.falling = false; spawnPuff(b.pos.clone(), 0xcccccc, 1, 0.5); sfx.land(b.pos, 1); if (b.dropLoot) { scatterItems(b.pos.clone(), b.dropLoot); b.dropLoot = null; } }
+      if (b.pos.y <= b.groundY) { b.pos.y = b.groundY; b.falling = false; spawnPuff(b.pos.clone(), 0xcccccc, 1, 0.5); sfx.land(b.pos, 1); if (b.dropLoot) { sfx.thud(b.pos); fx.ring(b.pos, SkillFx.COLORS.mend, 0.5, 5, 0.6, 0.05); fx.sparks(b.pos.clone().add(new V3(0, 0.3, 0)), SkillFx.COLORS.mend, 24, 7, 0.7); } if (b.dropLoot) { scatterItems(b.pos.clone(), b.dropLoot); b.dropLoot = null; } }
     }
     if (now > b.until) { scene.remove(b.mesh); lootBoxes.splice(i, 1); }
   }
@@ -1634,6 +1641,47 @@ function renderBag() {
 // =====================================================================
 // Abilities
 // =====================================================================
+// ---------------- skill effects: play locally and tell everyone else ----------------
+// owner = label of who used it ('h0', 'b12'...). Only the owner's machine (host for bots) deals damage.
+const P3 = (a) => (a ? new V3(a[0], a[1], a[2]) : null);
+const A3 = (v) => [r2(v.x), r2(v.y), r2(v.z)];
+function fxEvent(k, data, owner) {
+  owner = owner || labelOf(P);
+  playFx(k, data, owner);
+  if (net && (owner === labelOf(P) || (owner[0] === 'b' && mode === 'host'))) net.send({ t: 'fx', k, o: owner, ...data });
+}
+function playFx(k, d, owner) {
+  const mine = P && owner === labelOf(P);
+  const auth = mine || (owner[0] === 'b' && mode !== 'client');
+  const p = P3(d.p), q = P3(d.q);
+  const at = mine ? null : p;                       // your own skills play non-positional
+  switch (k) {
+    case 'grapple': sfx.grapple(at); fx.grappleHit(q); sfx.grappleHit(mine ? null : q); if (!mine) fx.streak(p, q, SkillFx.COLORS.vex, 0.6, 0.05); break;
+    case 'pad': { const pad = fx.launchPad(p); ab.pads.push({ pos: p, until: now + 60, fx: pad, cd: 0 }); sfx.padDeploy(at); break; }
+    case 'scan': fx.sonarCone(p, P3(d.d)); sfx.sonar(at); break;
+    case 'overwatch': fx.overwatch(p); sfx.overwatch(at); break;
+    case 'stim': fx.ring(new V3(p.x, p.y + 0.05, p.z), SkillFx.COLORS.blitz, 0.3, 2.4, 0.45, 0); fx.sparks(new V3(p.x, p.y + 1, p.z), SkillFx.COLORS.blitz, 18, 5, 0.5); sfx.stim(at); break;
+    case 'strike': {
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(6.5, 7, 48), new THREE.MeshBasicMaterial({ color: 0xff3020, side: THREE.DoubleSide, transparent: true, opacity: 0.75 }));
+      mesh.rotation.x = -Math.PI / 2; mesh.position.copy(p).add(new V3(0, 0.1, 0)); scene.add(mesh);
+      const inner = new THREE.Mesh(new THREE.CircleGeometry(7, 48), new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.12, depthWrite: false }));
+      inner.rotation.x = -Math.PI / 2; inner.position.copy(p).add(new V3(0, 0.09, 0)); scene.add(inner);
+      ab.strikes.push({ pos: p, t: 0, n: 0, mesh, inner, by: owner, auth });
+      sfx.barrageCall(at); break;
+    }
+    case 'dome': { const o = fx.dome(p, 4.5, 12); ab.domes.push({ pos: p, r: 4.5, until: now + 12, fxo: o }); sfx.domeUp(at); break; }
+    case 'wall': { const box = world.addBox(p.x, p.y, p.z, d.ax ? 0.5 : 5, 2.4, d.ax ? 5 : 0.5, 0x5a6bd0, { material: new THREE.MeshBasicMaterial({ visible: false }), cast: false }); fx.energyWall(box, 25); ab.walls.push({ box, until: now + 25 }); sfx.wallUp(at); break; }
+    case 'phase': fx.phaseBurst(new V3(p.x, p.y + 1, p.z)); sfx.phaseIn(at); break;
+    case 'blink': fx.blink(new V3(p.x, p.y + 1, p.z), new V3(q.x, q.y + 1, q.z)); sfx.blink(mine ? null : q); break;
+    case 'drone': {
+      const c = findByLabel(owner);
+      // your own drone hovers at the front-right of your view so you can see it working
+      const hover = mine ? (t) => { const f = new V3(); camera.getWorldDirection(f); const rgt = new V3().crossVectors(f, new V3(0, 1, 0)).normalize(); return camera.position.clone().addScaledVector(f, 1.6).addScaledVector(rgt, 0.75).add(new V3(0, 0.35 + Math.sin(t * 3) * 0.06, 0)); } : null;
+      fx.healDrone(() => (c && (c.state === 'alive' || c.state === 'knocked') ? chestOf(c, new V3()) : null), 10, hover); sfx.droneUp(at); break;
+    }
+    case 'supply': fx.supplyBeacon(p, 6); sfx.supplyCall(at); break;
+  }
+}
 function useTac() {
   if (P.tacCd > 0) { toast(`Q ยังไม่พร้อม (${Math.ceil(P.tacCd)}s)`, 0.8); return; }
   const L = P.legend; eyePos(_eye); camFwd(_fd);
@@ -1643,6 +1691,7 @@ function useTac() {
       const h = world.raycast(_eye, _fd, 45);
       if (!h) { toast('ไม่มีจุดเกาะในระยะ', 0.8); ok = false; break; }
       P.grapple = { p: h.point.clone(), t: 0 }; P.climbDone = false; P.sliding = false;
+      fxEvent('grapple', { p: A3(_eye), q: A3(h.point) });
       break;
     }
     case 'pulse': {
@@ -1653,20 +1702,15 @@ function useTac() {
         if (dist < 70 && d.normalize().dot(_fd) > Math.cos(50 * DEG)) { c.revealT = now + 5; n++; }
       }
       toast(`สแกนพบศัตรู ${n} คน`, 1.5); flashScreen('#3dd6ff');
+      fxEvent('scan', { p: A3(_eye.clone().addScaledVector(_fd, 0.6).add(new V3(0, -0.3, 0))), d: A3(_fd) });
       break;
     }
-    case 'blitz': P.hp = Math.max(1, P.hp - 10); P.stimT = 6; break;
-    case 'bastion': {
-      const mesh = new THREE.Mesh(G.sphere, new THREE.MeshLambertMaterial({ color: 0x7db8ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, emissive: 0x2050a0 }));
-      mesh.scale.setScalar(4.5); mesh.position.copy(P.pos); scene.add(mesh);
-      ab.domes.push({ pos: P.pos.clone().add(new V3(0, 0.5, 0)), r: 4.5, until: now + 12, mesh });
-      mesh.position.y += 0.5;
-      break;
-    }
-    case 'phase': P.phaseT = 2.2; P.heal = null; flashScreen('#b36bff'); break;
-    case 'mend': P.droneT = 10; break;
+    case 'blitz': P.hp = Math.max(1, P.hp - 10); P.stimT = 6; fxEvent('stim', { p: A3(P.pos) }); break;
+    case 'bastion': fxEvent('dome', { p: A3(P.pos.clone().add(new V3(0, 0.5, 0))) }); break;
+    case 'phase': P.phaseT = 2.2; P.heal = null; flashScreen('#b36bff'); fxEvent('phase', { p: A3(P.pos) }); break;
+    case 'mend': P.droneT = 10; fxEvent('drone', {}); break;
   }
-  if (ok) { P.tacCd = L.tac.cd; sfx.ability(); }
+  if (ok) P.tacCd = L.tac.cd;
 }
 function useUlt() {
   if (P.ult < 100) { toast(`Ultimate ${Math.floor(P.ult)}%`, 0.8); return; }
@@ -1677,22 +1721,19 @@ function useUlt() {
     case 'vex': {
       const p = P.pos.clone().addScaledVector(flat, 2.2);
       p.y = world.groundY(p.x, p.z, P.pos.y + 1.5);
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.2, 0.15, 20), new THREE.MeshLambertMaterial({ color: 0xff8a3d, emissive: 0x803000 }));
-      mesh.position.copy(p).add(new V3(0, 0.075, 0)); scene.add(mesh);
-      ab.pads.push({ pos: p, until: now + 60, mesh, cd: 0 });
+      fxEvent('pad', { p: A3(p) });
       break;
     }
     case 'pulse':
       for (const c of allCombatants()) if (c !== P && c.pos.distanceTo(P.pos) < 120) c.revealT = now + 12;
       flashScreen('#3dd6ff'); toast('OVERWATCH — เห็นศัตรูทั้งหมด!', 2);
+      fxEvent('overwatch', { p: A3(_eye) });
       break;
     case 'blitz': {
       const h = world.raycast(_eye, _fd, 140);
       const tgt = h ? h.point : _eye.clone().addScaledVector(_fd, 60);
       tgt.y = world.groundY(tgt.x, tgt.z, tgt.y + 2);
-      const mesh = new THREE.Mesh(new THREE.RingGeometry(6.5, 7, 40), new THREE.MeshBasicMaterial({ color: 0xff3020, side: THREE.DoubleSide, transparent: true, opacity: 0.7 }));
-      mesh.rotation.x = -Math.PI / 2; mesh.position.copy(tgt).add(new V3(0, 0.1, 0)); scene.add(mesh);
-      ab.strikes.push({ pos: tgt, t: 0, n: 0, mesh });
+      fxEvent('strike', { p: A3(tgt) });
       break;
     }
     case 'bastion': {
@@ -1701,21 +1742,20 @@ function useUlt() {
       const c = P.pos.clone().addScaledVector(dirS, 3);
       const gy = world.groundY(c.x, c.z, P.pos.y + 1.5);
       const w = alongX ? 0.5 : 5, d = alongX ? 5 : 0.5;
-      const box = world.addBox(c.x, gy, c.z, w, 2.4, d, 0x5a6bd0);
-      ab.walls.push({ box, until: now + 25 });
+      fxEvent('wall', { p: A3(new V3(c.x, gy, c.z)), ax: alongX ? 1 : 0 });
       break;
     }
     case 'phase': {
       const h = world.raycast(_eye, _fd, 18);
       let dist = h ? Math.max(0, h.t - 0.8) : 18;
-      let placed = false;
+      let placed = false; P.blinkFrom = P.pos.clone();
       for (; dist > 0.5 && !placed; dist -= 1) {
         const ne = _eye.clone().addScaledVector(_fd, dist);
         const fy = ne.y - P.eyeH;
         for (let up = 0; up <= 2; up += 0.5) if (world.isFree(ne.x, fy + up, ne.z, P.hw, P.h)) { P.pos.set(ne.x, fy + up, ne.z); placed = true; break; }
       }
       if (!placed) { ok = false; toast('วาร์ปไม่ได้', 0.8); }
-      else { flashScreen('#b36bff'); spawnPuff(_eye.clone(), 0xb36bff, 0.5, 0.4); }
+      else { flashScreen('#b36bff'); fxEvent('blink', { p: A3(P.blinkFrom), q: A3(P.pos) }); }
       break;
     }
     case 'mend': {
@@ -1723,22 +1763,23 @@ function useUlt() {
       const box = spawnLootBox(p, 0x40c080, false); box.dropLoot = supplyContents();
       box.groundY = box.pos.y; box.pos.y += 60; box.falling = true; box.until = now + 180;
       toast('Supply Drop กำลังมา!', 1.5);
+      fxEvent('supply', { p: A3(new V3(p.x, box.groundY, p.z)) });
       break;
     }
   }
-  if (ok) { P.ult = 0; sfx.ult(); }
+  if (ok) P.ult = 0;
 }
 function updateAbilities(dt) {
-  for (let i = ab.domes.length - 1; i >= 0; i--) { const d = ab.domes[i]; if (now > d.until) { scene.remove(d.mesh); ab.domes.splice(i, 1); } }
+  for (let i = ab.domes.length - 1; i >= 0; i--) { const d = ab.domes[i]; if (now > d.until) { if (d.mesh) scene.remove(d.mesh); ab.domes.splice(i, 1); } }
   for (let i = ab.walls.length - 1; i >= 0; i--) { const w = ab.walls[i]; if (now > w.until) { world.removeBox(w.box); ab.walls.splice(i, 1); } }
   for (let i = ab.pads.length - 1; i >= 0; i--) {
     const p = ab.pads[i];
-    if (now > p.until) { scene.remove(p.mesh); ab.pads.splice(i, 1); continue; }
-    p.mesh.rotation.y += dt * 2;
+    if (now > p.until) { if (p.fx) p.fx.remove(); if (p.mesh) scene.remove(p.mesh); ab.pads.splice(i, 1); continue; }
+    if (p.fx) p.fx.update(now); else if (p.mesh) p.mesh.rotation.y += dt * 2;
     if (P.state === 'alive' && now > p.cd && Math.hypot(P.pos.x - p.pos.x, P.pos.z - p.pos.z) < 1.2 && Math.abs(P.pos.y - p.pos.y) < 0.6) {
       P.vel.y = 16; const hs = Math.hypot(P.vel.x, P.vel.z);
       camFwd(_fd); P.vel.x = P.vel.x * 1.1 + _fd.x * 3; P.vel.z = P.vel.z * 1.1 + _fd.z * 3;
-      P.climbDone = false; P.sliding = false; p.cd = now + 0.5; sfx.pad();
+      P.climbDone = false; P.sliding = false; p.cd = now + 0.5; sfx.padLaunch(); if (p.fx) p.fx.launch();
     }
   }
   for (let i = ab.strikes.length - 1; i >= 0; i--) {
@@ -1748,12 +1789,13 @@ function updateAbilities(dt) {
       const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 7;
       const p = new V3(s.pos.x + Math.cos(a) * r, 0, s.pos.z + Math.sin(a) * r);
       p.y = world.groundY(p.x, p.z, s.pos.y + 10);
-      if (!s.visualOnly) {
-        explode(p, 45, 3.5, s.by || labelOf(P));
-        if (s.by && net && mode === 'host') net.send({ t: 'bfx', k: 'boom', p: [r2(p.x), r2(p.y), r2(p.z)] });
-      }
+      // each shell whistles down from the sky; only the owner's machine deals the damage
+      const by = s.by || labelOf(P), auth = s.auth !== undefined ? s.auth : !s.visualOnly;
+      sfx.whistle(p);
+      fx.shell(p, (pp) => { sfx.explosion(1, pp); if (auth) explode(pp, 45, 3.5, by, 'Barrage', true); });
     }
-    if (s.n >= 12) { scene.remove(s.mesh); ab.strikes.splice(i, 1); }
+    if (s.mesh) { s.mesh.material.opacity = 0.55 + Math.sin(s.t * 10) * 0.25; if (s.inner) s.inner.material.opacity = 0.08 + Math.sin(s.t * 10) * 0.05; }
+    if (s.n >= 12 && s.t > 1.2 + 12 * 0.22 + 0.6) { scene.remove(s.mesh); if (s.inner) scene.remove(s.inner); ab.strikes.splice(i, 1); }
   }
 }
 // projectile grenades (everyone simulates the visuals; only the owner's machine deals damage)
@@ -2160,32 +2202,33 @@ function botSkills(b, dt, T, diff) {
   if (b.tacCd <= 0) {
     if (id === 'vex' && T && dist > 20 && dist < 45 && b.onGround) {           // grapple toward the fight
       const d = _v1.copy(T.pos).sub(b.pos).normalize();
-      b.vel.set(d.x * 17, 7, d.z * 17); spawnTracer(new V3(b.pos.x, b.pos.y + 1.4, b.pos.z), T.pos.clone().add(new V3(0, 1.5, 0)), 0x222222, 0.35, 0.02); tac();
+      b.vel.set(d.x * 17, 7, d.z * 17); fxEvent('grapple', { p: A3(new V3(b.pos.x, b.pos.y + 1.4, b.pos.z)), q: A3(T.pos.clone().add(new V3(0, 1.5, 0))) }, labelOf(b)); tac();
     } else if (id === 'vex' && hurt && ehp < 60 && b.onGround) {              // grapple away
       const a = b.yaw + rand(-1, 1); b.vel.set(Math.sin(a) * 15, 7, Math.cos(a) * 15); tac();
     } else if (id === 'pulse' && T && !b.canSee && dist < 70) {                 // scan: track the target through walls
-      b.wallhackT = now + 5; tac(); botFx('scan', b.pos);
+      b.wallhackT = now + 5; tac(); { const d = _v1.copy(T.pos).sub(b.pos).normalize(); fxEvent('scan', { p: A3(new V3(b.pos.x, b.pos.y + 1.4, b.pos.z)), d: A3(d) }, labelOf(b)); }
       if (T === P) toast('⚠ คุณถูกสแกน!', 1.4, 'bad');
     } else if (id === 'blitz' && T && b.canSee && dist < 35) {
-      b.stimT = 6; b.hp = Math.max(1, b.hp - 10); tac();
+      b.stimT = 6; b.hp = Math.max(1, b.hp - 10); tac(); fxEvent('stim', { p: A3(b.pos) }, labelOf(b));
     } else if (id === 'bastion' && hurt && ehp < 100) {
       botDome(b); tac();
     } else if (id === 'phase' && hurt && ehp < 55) {
-      b.phaseT = 2.2; tac();
+      b.phaseT = 2.2; tac(); fxEvent('phase', { p: A3(b.pos) }, labelOf(b));
     } else if (id === 'mend' && b.hp < 70 && !b.canSee) {
-      b.droneT = 10; tac();
+      b.droneT = 10; tac(); fxEvent('drone', {}, labelOf(b));
     }
   }
   // ---- ultimate
   if (b.ultC >= 100) {
-    if (id === 'vex' && T && dist < 30 && b.onGround) { b.vel.y = 16; ult(); }
-    else if (id === 'pulse' && T && dist < 120) { b.wallhackT = now + 12; ult(); botFx('scan', b.pos); if (T === P) toast('⚠ ศัตรูเปิด Overwatch — เห็นคุณทะลุกำแพง!', 2, 'bad'); }
+    if (id === 'vex' && T && dist < 30 && b.onGround) { fxEvent('pad', { p: A3(b.pos) }, labelOf(b)); b.vel.y = 16; sfx.padLaunch(b.pos); ult(); }
+    else if (id === 'pulse' && T && dist < 120) { b.wallhackT = now + 12; ult(); fxEvent('overwatch', { p: A3(new V3(b.pos.x, b.pos.y + 1.4, b.pos.z)) }, labelOf(b)); if (T === P) toast('⚠ ศัตรูเปิด Overwatch — เห็นคุณทะลุกำแพง!', 2, 'bad'); }
     else if (id === 'blitz' && T && dist > 12 && dist < 70) { botStrike(b, T.pos.clone()); ult(); }
     else if (id === 'bastion' && T && b.canSee && dist < 30) { botWall(b, T); ult(); }
     else if (id === 'phase' && T && (dist > 14 || (hurt && ehp < 50))) { if (botBlink(b, T, dist > 14 ? 1 : -1)) ult(); }
     else if (id === 'mend' && b.hp < 60) {
       const p = b.pos.clone().add(new V3(rand(-3, 3), 0, rand(-3, 3)));
       const box = spawnLootBox(p, 0x40c080, false); box.dropLoot = supplyContents(); box.groundY = box.pos.y; box.pos.y += 60; box.falling = true; box.until = now + 180; ult();
+      fxEvent('supply', { p: A3(new V3(p.x, box.groundY, p.z)) }, labelOf(b));
     }
   }
   // ---- grenades
@@ -2199,28 +2242,17 @@ function botSkills(b, dt, T, diff) {
     }
   }
 }
-function botDome(b) {
-  const pos = b.pos.clone().add(new V3(0, 0.5, 0));
-  const mesh = new THREE.Mesh(G.sphere, new THREE.MeshLambertMaterial({ color: 0x7db8ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, emissive: 0x2050a0 }));
-  mesh.scale.setScalar(4.5); mesh.position.copy(pos); scene.add(mesh);
-  ab.domes.push({ pos, r: 4.5, until: now + 12, mesh });
-  botFx('dome', pos);
-}
+function botDome(b) { fxEvent('dome', { p: A3(b.pos.clone().add(new V3(0, 0.5, 0))) }, labelOf(b)); }
 function botWall(b, T) {
   const d = _v1.copy(T.pos).sub(b.pos); d.y = 0; d.normalize();
   const alongX = Math.abs(d.x) > Math.abs(d.z);
   const c = b.pos.clone().add(alongX ? new V3(Math.sign(d.x) * 3, 0, 0) : new V3(0, 0, Math.sign(d.z) * 3));
   const gy = world.groundY(c.x, c.z, b.pos.y + 1.5);
-  const box = world.addBox(c.x, gy, c.z, alongX ? 0.5 : 5, 2.4, alongX ? 5 : 0.5, 0x5a6bd0);
-  ab.walls.push({ box, until: now + 25 });
-  if (net && mode === 'host') net.send({ t: 'bfx', k: 'wall', p: [r2(c.x), r2(gy), r2(c.z)], ax: alongX ? 1 : 0 });
+  fxEvent('wall', { p: A3(new V3(c.x, gy, c.z)), ax: alongX ? 1 : 0 }, labelOf(b));
 }
 function botStrike(b, tgt) {
   tgt.y = world.groundY(tgt.x, tgt.z, tgt.y + 2);
-  const mesh = new THREE.Mesh(new THREE.RingGeometry(6.5, 7, 40), new THREE.MeshBasicMaterial({ color: 0xff3020, side: THREE.DoubleSide, transparent: true, opacity: 0.7 }));
-  mesh.rotation.x = -Math.PI / 2; mesh.position.copy(tgt).add(new V3(0, 0.1, 0)); scene.add(mesh);
-  ab.strikes.push({ pos: tgt, t: 0, n: 0, mesh, by: labelOf(b) });
-  botFx('strike', tgt);
+  fxEvent('strike', { p: A3(tgt) }, labelOf(b));
   if (b.target === P || tgt.distanceTo(P.pos) < 20) toast('⚠ ปืนใหญ่กำลังถล่ม — หนีออกจากวงแดง!', 2, 'bad');
 }
 function botBlink(b, T, dirSign) {
@@ -2229,17 +2261,13 @@ function botBlink(b, T, dirSign) {
     const x = b.pos.x + d.x * dist, z = b.pos.z + d.z * dist;
     const y = world.groundY(x, z, b.pos.y + 2);
     if (Math.abs(y - b.pos.y) < 3 && world.isFree(x - b.hw, y + 0.05, z - b.hw, b.hw * 2, b.h)) {
-      spawnPuff(b.pos.clone().add(new V3(0, 1, 0)), 0xb36bff, 0.5, 0.4);
-      b.pos.set(x, y, z); spawnPuff(b.pos.clone().add(new V3(0, 1, 0)), 0xb36bff, 0.5, 0.4);
+      const from = b.pos.clone();
+      b.pos.set(x, y, z);
+      fxEvent('blink', { p: A3(from), q: A3(b.pos) }, labelOf(b));
       return true;
     }
   }
   return false;
-}
-// visual-only ability effects for clients (host is authoritative)
-function botFx(k, p) { if (net && mode === 'host') net.send({ t: 'bfx', k, p: [r2(p.x), r2(p.y), r2(p.z)] }); playBotFx(k, p); }
-function playBotFx(k, p) {
-  if (k === 'scan') { spawnPuff(p.clone().add(new V3(0, 1.5, 0)), 0x3dd6ff, 1.2, 0.6); }
 }
 function botShoot(b, T, dist, spec, diff) {
   b.lastShotT = now; b.recoilT = 0.12;
@@ -2267,7 +2295,7 @@ function botShoot(b, T, dist, spec, diff) {
       let t0 = 0, t1 = muzzle.distanceTo(chest);
       const ins = muzzle.distanceTo(dm.pos) < dm.r;
       for (let k = 0; k < 10; k++) { const tm = (t0 + t1) / 2; const pp = muzzle.clone().addScaledVector(dir, tm); if ((pp.distanceTo(dm.pos) < dm.r) === ins) t0 = tm; else t1 = tm; }
-      end = muzzle.clone().addScaledVector(dir, t0); hit = false;
+      end = muzzle.clone().addScaledVector(dir, t0); hit = false; if (dm.fxo) dm.fxo.hit();
       spawnPuff(end, 0x80c0ff, 0.15, 0.2);
       break;
     }
@@ -2316,7 +2344,9 @@ function updateCharVisuals(dt) {
     const vis = c.state === 'alive' || c.state === 'knocked' || c.state === 'sky';
     m.g.visible = vis;
     m.xray.visible = vis && c.revealT > now;
-    if (vis && (c.phaseT > 0 || c.phase)) m.g.visible = Math.sin(now * 40) > 0.3;
+    const phased = vis && (c.phaseT > 0 || c.phase);
+    if (m.ghost) { m.ghost.visible = phased; m.r.hips.visible = !phased && m.r.hips.visible; if (phased) { m.ghost.scale.setScalar(1 + Math.sin(now * 20) * 0.04); phaseGhostMat.opacity = 0.28 + Math.sin(now * 13) * 0.1; } }
+    if (vis && c.stimT > 0 && c.moving && (c._trailT = (c._trailT || 0) - dt) <= 0) { c._trailT = 0.07; fx.stimTrail(c.pos); }
     const recent = now - c.lastHitT < 3;
     const barOn = vis && c.state !== 'sky' && (recent || (showBars && c.revealT > now) || (showBars && c.pos.distanceTo(camera.position) < 60));
     m.bar.visible = barOn && c.kind === 'bot';
@@ -2480,6 +2510,13 @@ function onNet(m) {
       if (mode === 'host') net.send(m);
       break;
     }
+    case 'fx': {
+      if (!match || !P) break;
+      if (m.o === labelOf(P)) break;
+      playFx(m.k, m, m.o);
+      if (mode === 'host' && m.from !== undefined) net.send(m);   // relay a friend's skill to everyone else
+      break;
+    }
     case 'bfx': {
       if (mode !== 'client' || !match) break;
       const p = new V3(m.p[0], m.p[1], m.p[2]);
@@ -2487,7 +2524,6 @@ function onNet(m) {
       else if (m.k === 'wall') { const box = world.addBox(p.x, p.y, p.z, m.ax ? 0.5 : 5, 2.4, m.ax ? 5 : 0.5, 0x5a6bd0); ab.walls.push({ box, until: now + 25 }); }
       else if (m.k === 'strike') { const mesh = new THREE.Mesh(new THREE.RingGeometry(6.5, 7, 40), new THREE.MeshBasicMaterial({ color: 0xff3020, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })); mesh.rotation.x = -Math.PI / 2; mesh.position.copy(p).add(new V3(0, 0.1, 0)); scene.add(mesh); ab.strikes.push({ pos: p, t: 0, n: 0, mesh, visualOnly: true }); }
       else if (m.k === 'boom') { spawnExplosionFx(p); sfx.explosion(1, p); }
-      else playBotFx(m.k, p);
       break;
     }
     case 'relobby':
@@ -3151,7 +3187,7 @@ function update(dt) {
   { const t0 = performance.now(); if (mode !== 'client') for (const b of bots) updateBot(b, dt); pf('bots', t0); }
   { const t0 = performance.now(); updatePuppets(dt); pf('updatePuppets', t0); }
   { const t0 = performance.now(); updateBullets(dt); pf('updateBullets', t0); }
-  { const t0 = performance.now(); updateAbilities(dt); updateNades(dt); pf('updateAbilities', t0); }
+  { const t0 = performance.now(); updateAbilities(dt); updateNades(dt); fx.update(dt); pf('updateAbilities', t0); }
   { const t0 = performance.now(); updateLootBoxes(dt); pf('updateLootBoxes', t0); }
   { const t0 = performance.now(); updateFloorItems(dt); pf('updateFloorItems', t0); }
   { const t0 = performance.now(); updateFx(dt); pf('updateFx', t0); }
@@ -3667,6 +3703,15 @@ if (process.env.DZT_TEST) {
           P.pitch = -0.32; document.getElementById('hud').style.opacity = 0;
         }
         if (sc === 'aim') setTimeout(() => { equipNade('frag'); setTimeout(() => { mouse.l = true; }, 300); }, 200);
+        if (sc.startsWith('skill-')) {
+          const [, lg, key] = sc.split('-');
+          P.legend = legendOf(lg); P.tacCd = 0; P.ult = 100; P.pitch = lg === 'blitz' && key === 'z' ? -0.3 : -0.05;
+          for (const b of bots) b.pos.set(0, -300, 0);
+          // a bot standing in front so the scan / strike have a target area
+          const fx0 = -Math.sin(P.yaw), fz0 = -Math.cos(P.yaw);
+          bots[0].pos.set(P.pos.x + fx0 * 14, P.pos.y, P.pos.z + fz0 * 14); bots[0].state = 'alive';
+          setTimeout(() => { if (key === 'q') useTac(); else useUlt(); console.log('SKILL ' + lg + ' ' + key + ' used: tacCd=' + P.tacCd.toFixed(1) + ' ult=' + P.ult + ' domes=' + ab.domes.length + ' walls=' + ab.walls.length + ' pads=' + ab.pads.length + ' strikes=' + ab.strikes.length + ' drone=' + P.droneT.toFixed(1) + ' phase=' + P.phaseT.toFixed(1) + ' stim=' + P.stimT.toFixed(1)); }, +(process.env.DZT_SKILL_AT || 300));
+        }
         if (sc === 'healwheel') setTimeout(() => { pressed.Digit4 = true; keys.Digit4 = true; setTimeout(() => { mouse.dy = -60; }, 400); }, 200);
         if (sc === 'healflow') {
           P.shieldMax = 50; P.shield = 10;

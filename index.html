@@ -299,7 +299,11 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
 #dmgOverlay { background: radial-gradient(ellipse at center, transparent 45%, rgba(255,0,0,0.55)); transition: none; }
 #knockOverlay { background: radial-gradient(ellipse at center, rgba(80,0,0,0.15) 30%, rgba(120,0,0,0.75)); filter: grayscale(1); }
 #phaseOverlay { background: radial-gradient(ellipse at center, rgba(120,60,255,0.1) 30%, rgba(120,60,255,0.6)); }
-#stimOverlay { background: radial-gradient(ellipse at center, transparent 55%, rgba(255,120,40,0.35)); }
+#stimOverlay { background: radial-gradient(ellipse at center, transparent 55%, rgba(255,70,40,0.4)); }
+#stimOverlay::before { content: ''; position: absolute; inset: -10%; background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,120,80,0.22) 0deg 0.6deg, transparent 0.6deg 7deg); -webkit-mask: radial-gradient(circle at center, transparent 32%, #000 70%); mask: radial-gradient(circle at center, transparent 32%, #000 70%); animation: stimSpin 0.35s linear infinite; }
+@keyframes stimSpin { from { transform: rotate(0deg) scale(1); } 50% { transform: rotate(3deg) scale(1.04); } to { transform: rotate(6deg) scale(1); } }
+#phaseOverlay::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(180,107,255,0.12) 0 2px, transparent 2px 5px); animation: phaseShift 0.25s steps(3) infinite; }
+@keyframes phaseShift { 0% { transform: translateX(0); } 50% { transform: translateX(6px); } 100% { transform: translateX(-4px); } }
 #flash { position: absolute; inset: 0; opacity: 0; transition: opacity .4s; }
 #indicators { position: absolute; left: 50%; top: 50%; }
 .ind { position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; display: none; }
