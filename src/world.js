@@ -309,40 +309,9 @@ class World {
       placed++;
     }
   }
+  // the map lives in neonmap.js (themed city); fx = per-frame animation (fire, smoke, ash, neon flicker)
   build() {
-    const R = mulberry32(1337);
-    const C = { ground: 0x7d8a68, conc: 0x8e9296, a: 0xc8bfae, b: 0xa9b6c2, c: 0xc4a88a, crate: 0xa8793f, rock: 0x8a8172 };
-    const B = this.half;
-    this.addBox(0, -1, 0, B * 2 + 40, 1, B * 2 + 40, C.ground, { cast: false });
-    this.addBox(0, 0, -B - 1, 2 * B + 4, 16, 2, C.conc, { cast: false });
-    this.addBox(0, 0, B + 1, 2 * B + 4, 16, 2, C.conc, { cast: false });
-    this.addBox(-B - 1, 0, 0, 2, 16, 2 * B + 2, C.conc, { cast: false });
-    this.addBox(B + 1, 0, 0, 2, 16, 2 * B + 2, C.conc, { cast: false });
-    // big 2-floor buildings
-    this.building(0, 0, 20, 14, 4.2, 2, C.a);
-    this.building(-72, -75, 16, 14, 4.2, 2, C.b);
-    this.building(75, 72, 16, 14, 4.2, 2, C.c);
-    this.building(-80, 70, 16, 14, 4.2, 2, C.a);
-    this.building(78, -74, 16, 14, 4.2, 2, C.b);
-    // huts
-    const huts = [[-46, -36], [50, -46], [-52, 44], [46, 36], [0, -70], [4, 74], [-88, 4], [88, -4], [-30, 92], [30, -96], [-100, -40], [100, 40], [-20, -40], [24, 40], [60, 0], [-60, 10]];
-    huts.forEach(([x, z], i) => this.building(x, z, 9, 8, 3.6, 1, [C.a, C.b, C.c][i % 3]));
-    // towers
-    this.tower(34, -14, 9); this.tower(-32, 18, 9); this.tower(-12, 100, 7); this.tower(14, -84, 7); this.tower(-96, -96, 9); this.tower(100, 100, 9);
-    // plateaus
-    this.plateau(-94, -30, 14, 12, 3); this.plateau(97, 22, 12, 14, 3); this.plateau(-38, -100, 12, 10, 2.4); this.plateau(40, 100, 12, 10, 2.4);
-    // scatter
-    const contC = [0xb5523b, 0x3b6fb5, 0x4a9a5a, 0xc9a23a];
-    this.scatter(R, 36, () => { const rot = R() < 0.5; return { w: rot ? 2.5 : 6.1, h: 2.6, d: rot ? 6.1 : 2.5, color: contC[Math.floor(R() * 4)], color2: contC[Math.floor(R() * 4)], stack: R() < 0.3 }; });
-    this.scatter(R, 80, () => { const s = R() < 0.5 ? 1.2 : 1.5; return { w: s, h: s, d: s, color: C.crate, stack: R() < 0.35, small: true }; });
-    this.scatter(R, 50, () => { const rot = R() < 0.5; return { w: rot ? 0.45 : 4, h: 1.15, d: rot ? 4 : 0.45, color: C.conc }; });
-    this.scatter(R, 24, () => { const w = 2 + R() * 3, d = 2 + R() * 3; return { w, h: 1 + R() * 1.6, d, color: C.rock }; });
-    // spawn points
-    const L = B - 8;
-    for (let i = 0; i < 2000 && this.spawns.length < 260; i++) {
-      const x = (R() * 2 - 1) * L, z = (R() * 2 - 1) * L;
-      if (this.isFree(x - 0.6, 0.02, z - 0.6, 1.2, 2.2) && this.isFree(x, 0.02, z, 0.9, 2.2)) this.spawns.push(new THREE.Vector3(x, 0.02, z));
-    }
+    this.fx = require('./neonmap').build(this);
   }
 }
 
