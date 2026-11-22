@@ -19,6 +19,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 // =====================================================================
 // Settings
 // =====================================================================
+const GAME_VER = require('../package.json').version;
 const DEF_SET = { sens: 1.5, adsMult: 1.0, fov: 90, volume: 0.6, fpsCap: 0, shadows: 'normal', showFps: true, autoSprint: false, xhair: '#7dffb0', name: 'Player', lastIp: '', port: 7777 };
 const settings = Object.assign({}, DEF_SET);
 try { Object.assign(settings, JSON.parse(localStorage.getItem('dzt_settings') || '{}')); } catch (e) { }
@@ -1854,7 +1855,7 @@ function joinRoom(addr) {
   setLobbyStatus('กำลังเชื่อมต่อ ' + url + ' ...');
   lobby.players = []; lobby.ips = [];
   showLobby();
-  net = netConnect('ws://' + url, (n) => n.send({ t: 'join', name: settings.name, legend: loadout.legend }));
+  net = netConnect('ws://' + url, (n) => n.send({ t: 'join', name: settings.name, legend: loadout.legend, ver: GAME_VER }));
 }
 function broadcastLobby() {
   if (mode !== 'host' || !net) return;
@@ -1887,6 +1888,7 @@ function onNet(m) {
     case 'join':
       if (mode !== 'host') break;
       if (state !== 'menu' && match) { net.send({ t: 'reject', to: m.from, msg: 'เกมเริ่มไปแล้ว' }); break; }
+      if (m.ver !== GAME_VER) { net.send({ t: 'reject', to: m.from, msg: 'เวอร์ชันไม่ตรงกัน: ห้องนี้ใช้ v' + GAME_VER + ' แต่คุณใช้ v' + (m.ver || 'เก่า') + ' — โหลดเวอร์ชันเดียวกันก่อนนะ' }); break; }
       lobby.players = lobby.players.filter((p) => p.id !== m.from);
       lobby.players.push({ id: m.from, name: String(m.name || 'Player').slice(0, 16), legend: m.legend });
       broadcastLobby();
@@ -2607,6 +2609,7 @@ function buildSettings(ret) {
 // wire buttons
 $('nameInput').value = settings.name;
 $('nameInput').oninput = () => { settings.name = $('nameInput').value.slice(0, 16) || 'Player'; saveSettings(); };
+$('verText').textContent = 'เวอร์ชัน v' + GAME_VER + ' · ทุกคนในห้องต้องใช้เวอร์ชันเดียวกัน';
 $('btnSolo').onclick = () => { sfx.init(); buildSetup('solo'); };
 $('btnHost').onclick = () => { sfx.init(); buildSetup('host'); };
 $('btnJoin').onclick = () => { sfx.init(); buildSetup('join'); };

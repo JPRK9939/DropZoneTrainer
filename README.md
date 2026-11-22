@@ -4,6 +4,8 @@
 
 An aim & movement trainer against bots in a battle-royale setting, for Windows. Solo or online with friends.
 
+**เวอร์ชันล่าสุด: v1.0.0** · ดูว่าแต่ละแพทช์เปลี่ยนอะไรได้ที่ **[CHANGELOG.md](CHANGELOG.md)** (Patch Notes)
+
 ---
 
 ## ⬇️ วิธีโหลดและติดตั้ง (ง่ายสุด)
@@ -19,6 +21,7 @@ An aim & movement trainer against bots in a battle-royale setting, for Windows. 
 > **ถ้าขึ้นหน้าต่าง Windows Firewall** ตอนเปิดห้อง ให้ติ๊ก **Private networks** แล้วกด **Allow access** (เพื่อนถึงจะเข้าห้องได้)
 
 **อัปเดตเวอร์ชันใหม่:** โหลด zip อันใหม่จาก Releases แล้วแตกไฟล์ทับของเดิม (ค่าที่ตั้งไว้จะยังอยู่)
+เช็คเวอร์ชันที่เล่นอยู่ได้ที่หน้าเมนูหลัก (ใต้โลโก้) · ดูว่าแต่ละแพทช์เปลี่ยนอะไรใน [CHANGELOG.md](CHANGELOG.md) หรือในหน้า Releases
 
 ### สเปกที่แนะนำ
 - Windows 10/11 64-bit
@@ -87,5 +90,11 @@ npm install
 npm start          # รันเกมจากซอร์ส
 npm run pack       # สร้าง .exe ไว้ใน dist/DropZoneTrainer-win32-x64
 ```
+
+### ออกแพทช์ใหม่
+1. แก้เลข `version` ใน `package.json` (เช่น `1.0.0` → `1.1.0`) เพราะเกมใช้เลขนี้เช็คว่าทุกคนในห้องใช้เวอร์ชันเดียวกัน
+2. เพิ่มหัวข้อเวอร์ชันใหม่ไว้บนสุดของ `CHANGELOG.md` และแก้บรรทัด "เวอร์ชันล่าสุด" ใน README
+3. `npm run pack` แล้ว zip โฟลเดอร์ `dist/DropZoneTrainer-win32-x64` เป็น `DropZoneTrainer-win64.zip`
+4. commit + push แล้วสร้าง Release ใหม่ (tag `v1.1.0`) โดยแนบ zip และใส่ patch notes ของเวอร์ชันนั้น
 
 สร้างด้วย Electron + three.js · เสียงทั้งหมดสังเคราะห์ด้วยโค้ด (ไม่มีไฟล์เสียง) · โมเดล ตัวละคร และชื่อทั้งหมดเป็นของเกมนี้เอง
