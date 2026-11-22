@@ -857,7 +857,8 @@ function updateMovement(dt) {
   const knocked = P.state === 'knocked';
   if (knocked) spd = 1.4;
   else {
-    if (pressed.ShiftLeft || pressed.ShiftRight) P.sprintOn = !P.sprintOn;
+    // Shift only ever turns sprint ON (tap, spam or hold) — releasing W / aiming / shooting / healing stops it
+  if (pressed.ShiftLeft || pressed.ShiftRight || keys.ShiftLeft || keys.ShiftRight) P.sprintOn = true;
     if (iz <= 0 || P.ads > 0.3 || now - P.lastFire < 0.1 || P.heal) P.sprintOn = false;
     const wantSprint = (P.sprintOn || settings.autoSprint) && iz > 0 && P.ads < 0.2 && !P.heal && now - P.lastFire > 0.25 && !crouchHeld;
     if (wantSprint) { spd = P.cur === 2 ? 7.4 : 6.9; P.sprinting = true; }
@@ -3702,6 +3703,19 @@ if (process.env.DZT_TEST) {
       console.log('GUN ' + process.env.DZT_GUN + ' ads=' + P.ads.toFixed(2) + ' scope=' + $('scope').style.display + ' cls=' + $('scope').className + ' vmVisible=' + curW().model.group.visible + ' parts=' + curW().model.group.children.length + ' audio=' + (sfx.ctx && sfx.ctx.state) + ' audioErr=' + err + ' floorGunVerts=' + floorGunGeo(process.env.DZT_GUN).attributes.position.count);
     }, 2600);
     setTimeout(() => ipcRenderer.send('quit'), 3600);
+    return;
+  }
+  if (process.env.DZT_SPRINT2) {
+    setTimeout(() => { const sp = randomSpawn(); P.pos.copy(sp); P.vel.set(0, 0, 0); P.state = 'alive'; P.onGround = true; keys.KeyW = true; }, 500);
+    setTimeout(() => { pressed.ShiftLeft = true; }, 900);
+    setTimeout(() => { pressed.ShiftLeft = true; }, 1000);
+    setTimeout(() => { pressed.ShiftLeft = true; }, 1100);
+    setTimeout(() => console.log('SP2 after 3 taps: sprintOn=' + P.sprintOn + ' sprinting=' + P.sprinting + ' speed=' + Math.hypot(P.vel.x, P.vel.z).toFixed(2)), 1800);
+    setTimeout(() => { keys.KeyW = false; }, 2000);
+    setTimeout(() => { console.log('SP2 released W: sprintOn=' + P.sprintOn); keys.KeyW = true; }, 2300);
+    setTimeout(() => console.log('SP2 W again, no shift: sprinting=' + P.sprinting + ' speed=' + Math.hypot(P.vel.x, P.vel.z).toFixed(2)), 2900);
+    setTimeout(() => { keys.ShiftLeft = true; }, 3000);
+    setTimeout(() => { console.log('SP2 holding shift: sprinting=' + P.sprinting + ' speed=' + Math.hypot(P.vel.x, P.vel.z).toFixed(2)); ipcRenderer.send('quit'); }, 3700);
     return;
   }
   if (process.env.DZT_SPRINT) {
