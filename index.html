@@ -4,63 +4,270 @@
 <meta charset="utf-8">
 <title>DropZone Trainer</title>
 <style>
-:root { --accent: #ff4e3a; --xh: #7dffb0; --panel: rgba(10, 14, 20, 0.78); --line: rgba(255,255,255,0.12); }
+/* =====================================================================
+   DESIGN SYSTEM — sci-fi, minimal
+   One accent (cyan) for actions/focus, red only for danger/damage,
+   amber for warnings. Angled corners on panels and buttons.
+   ===================================================================== */
+:root {
+  --bg: #05080c;
+  --panel: rgba(9, 14, 20, 0.9);
+  --panel-2: rgba(255, 255, 255, 0.035);
+  --panel-3: rgba(255, 255, 255, 0.06);
+  --line: rgba(140, 210, 255, 0.13);
+  --line-2: rgba(140, 210, 255, 0.28);
+  --text: #e6eef5;
+  --muted: #8494a6;
+  --dim: #56667a;
+  --accent: #29e6ff;
+  --accent-ink: #001a20;
+  --accent-soft: rgba(41, 230, 255, 0.12);
+  --danger: #ff3d5a;
+  --warn: #ffb547;
+  --ok: #43f5a0;
+  --gold: #ffd25a;
+  --xh: #7dffb0;
+  --cut: 12px;
+  --font: 'Bahnschrift', 'Leelawadee UI', 'Segoe UI', Tahoma, sans-serif;
+  --mono: 'Cascadia Mono', Consolas, monospace;
+}
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0f14; color: #eef2f6; font-family: 'Segoe UI', 'Leelawadee UI', Tahoma, sans-serif; user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); user-select: none; -webkit-font-smoothing: antialiased; }
 canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-button { font-family: inherit; cursor: pointer; }
-#menuBg { position: fixed; inset: 0; background: radial-gradient(ellipse at 30% 40%, rgba(10,14,20,0.35), rgba(5,7,10,0.85)); pointer-events: none; }
-.screen { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; z-index: 20; padding: 24px; }
-.logo { font-size: 64px; font-weight: 900; letter-spacing: 4px; margin: 0; text-shadow: 0 4px 30px rgba(255,78,58,0.4); }
-.logo span { color: var(--accent); }
-.sub { opacity: .7; margin: 4px 0 28px; letter-spacing: 1px; }
-.mbtn { width: 320px; padding: 14px 18px; margin: 5px; font-size: 18px; font-weight: 700; text-align: left; color: #fff; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 4px; transition: .12s; }
-.mbtn:hover { background: rgba(255,78,58,0.25); transform: translateX(4px); }
-.mbtn small { display: block; font-weight: 400; opacity: .6; font-size: 12px; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; backdrop-filter: blur(6px); }
-.row { display: flex; gap: 18px; }
-input[type=text], input.num, select { background: #121821; color: #fff; border: 1px solid #2b3644; border-radius: 4px; padding: 8px 10px; font-family: inherit; font-size: 15px; }
-input.num { width: 80px; }
-.namebox { margin-bottom: 14px; display: flex; gap: 8px; align-items: center; }
-#setup .wrap { width: min(1200px, 96vw); max-height: 92vh; overflow: auto; }
-h1.st { margin: 0 0 14px; font-size: 28px; }
-#legendGrid { display: grid; grid-template-columns: repeat(3, 120px); gap: 10px; }
-.lcard { height: 120px; border-radius: 6px; background: linear-gradient(160deg, #1a222d, #10151c); border: 2px solid #26303c; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; transition: .1s; }
-.lcard:hover { border-color: var(--c); }
-.lcard.sel { border-color: var(--c); box-shadow: 0 0 18px var(--c) inset; }
-.lic { font-size: 38px; color: var(--c); }
-.ln { font-weight: 900; letter-spacing: 2px; }
-.lr { font-size: 11px; opacity: .6; }
-#legendInfo { flex: 1; min-width: 280px; }
-#legendInfo h2 { margin: 0; font-size: 30px; letter-spacing: 3px; } #legendInfo h2 small { font-size: 14px; opacity: .7; letter-spacing: 1px; color: #fff; }
-.lore { opacity: .7; margin: 4px 0 12px; }
-.ab { background: rgba(255,255,255,0.04); border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; }
-.ab p { margin: 4px 0 0; opacity: .8; font-size: 14px; } .ab em { opacity: .6; font-size: 12px; }
-.tag { display: inline-block; min-width: 26px; padding: 1px 6px; border-radius: 3px; background: #3a4656; font-size: 12px; font-weight: 700; margin-right: 6px; text-align: center; }
-.tag.q { background: #2b7de9; } .tag.z { background: #e9a02b; color: #111; }
-.sect { margin-top: 16px; } .sect h3 { margin: 0 0 8px; font-size: 15px; opacity: .8; text-transform: uppercase; letter-spacing: 1px; }
-#wStats { font-size: 13px; opacity: .8; margin-top: 6px; line-height: 1.6; }
-#diffBtns { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
-.dbtn { background: #121821; border: 2px solid #26303c; color: #fff; border-radius: 6px; padding: 8px; text-align: left; }
-.dbtn small { display: block; opacity: .6; font-size: 11px; margin-top: 2px; }
-.dbtn.sel { border-color: var(--accent); background: rgba(255,78,58,0.18); }
-.go { margin-top: 18px; padding: 14px 40px; font-size: 20px; font-weight: 900; background: var(--accent); color: #fff; border: none; border-radius: 4px; letter-spacing: 1px; }
-.go:hover { filter: brightness(1.15); }
-.ghost { margin-top: 18px; padding: 14px 24px; font-size: 16px; background: transparent; color: #fff; border: 1px solid #455; border-radius: 4px; }
-.srow { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.srow span { width: 300px; } .srow input[type=range] { width: 260px; }
-#lobby .panel { width: min(720px, 94vw); }
-#lobbyIps code { background: #121821; padding: 4px 8px; border-radius: 4px; margin-right: 6px; font-size: 18px; color: #7dffb0; user-select: text; }
-.lp { padding: 8px 10px; border-bottom: 1px solid var(--line); } .lp em { color: var(--accent); font-style: normal; font-size: 12px; }
-#lobbyStatus { margin-top: 10px; opacity: .8; }
-.note { font-size: 13px; opacity: .65; line-height: 1.6; margin-top: 10px; }
-#controls table { border-collapse: collapse; } #controls td { padding: 5px 14px; border-bottom: 1px solid var(--line); } #controls td:first-child { font-weight: 700; color: #ffd27a; }
-#over h1 { font-size: 56px; margin: 0; } #over h1.win { color: #ffd040; text-shadow: 0 0 30px rgba(255,208,64,0.6); }
-#overStats { display: grid; grid-template-columns: repeat(4, 150px); gap: 10px; margin: 20px 0; }
-.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; text-align: center; }
-.stat span { display: block; opacity: .6; font-size: 12px; } .stat b { font-size: 24px; }
+button, input, select { font-family: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: var(--line-2); } ::-webkit-scrollbar-track { background: transparent; }
 
-/* ---------------- HUD ---------------- */
+/* menu backdrop: darker on the left for readable text, subtle scanlines */
+#menuBg { position: fixed; inset: 0; pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 3px),
+    linear-gradient(90deg, rgba(3,6,10,0.94) 0%, rgba(3,6,10,0.78) 38%, rgba(3,6,10,0.35) 70%, rgba(3,6,10,0.55) 100%); }
+.screen { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; z-index: 20; padding: 28px; }
+
+/* ---------- type ---------- */
+.eyebrow { font-size: 12px; letter-spacing: 3px; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+h1, h2, h3 { margin: 0; font-weight: 700; }
+.muted { color: var(--muted); }
+.note { font-size: 13px; color: var(--muted); line-height: 1.6; margin-top: 8px; }
+kbd { display: inline-block; min-width: 26px; padding: 3px 7px; font: 600 12px var(--mono); text-align: center; color: var(--text); background: var(--panel-3); border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 3px; }
+code { font-family: var(--mono); }
+
+/* ---------- buttons ---------- */
+.btn, .go, .ghost { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 22px; font-size: 15px; font-weight: 700; letter-spacing: .5px; color: var(--text); background: var(--panel-3); border: 1px solid var(--line-2); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); transition: background .12s, color .12s, border-color .12s, transform .08s; white-space: nowrap; }
+.btn:hover, .ghost:hover { background: rgba(41,230,255,0.14); border-color: var(--accent); }
+.btn:active, .go:active, .ghost:active { transform: translateY(1px); }
+.btn.primary, .go { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); text-transform: none; }
+.btn.primary:hover, .go:hover { background: #7af1ff; }
+.btn.lg { height: 52px; padding: 0 32px; font-size: 17px; }
+.btn.sm, .ghost.sm { height: 32px; padding: 0 12px; font-size: 13px; }
+.btn.danger { border-color: rgba(255,61,90,.5); } .btn.danger:hover { background: rgba(255,61,90,.16); border-color: var(--danger); }
+.btn:disabled, .go:disabled { opacity: .4; cursor: default; filter: grayscale(1); }
+.back { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px 0 8px; font-size: 14px; color: var(--muted); background: transparent; border: 1px solid transparent; }
+.back:hover { color: var(--text); border-color: var(--line-2); }
+.back::before { content: '‹'; font-size: 22px; line-height: 1; margin-top: -2px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- inputs ---------- */
+input[type=text], input[type=password], input.num, select { height: 40px; padding: 0 12px; font-size: 15px; color: var(--text); background: rgba(0,0,0,0.35); border: 1px solid var(--line-2); border-radius: 0; outline: none; transition: border-color .12s, background .12s; }
+input[type=text]:focus, input[type=password]:focus, input.num:focus, select:focus { border-color: var(--accent); background: rgba(41,230,255,0.06); }
+input::placeholder { color: var(--dim); }
+input.num { width: 86px; text-align: center; font-family: var(--mono); }
+select option { background: #0c1218; }
+input[type=range] { -webkit-appearance: none; appearance: none; height: 4px; background: var(--line-2); outline: none; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 18px; background: var(--accent); clip-path: polygon(50% 0, 100% 25%, 100% 100%, 0 100%, 0 25%); cursor: pointer; }
+input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
+input[type=color] { width: 48px; height: 30px; padding: 0; background: none; border: 1px solid var(--line-2); cursor: pointer; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.flabel { font-size: 13px; color: var(--muted); }
+
+/* ---------- panels / windows ---------- */
+.win { position: relative; display: flex; flex-direction: column; width: min(var(--w, 900px), 96vw); max-height: 92vh; background: var(--panel); border: 1px solid var(--line); clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); box-shadow: 0 20px 60px rgba(0,0,0,0.5); backdrop-filter: blur(8px); }
+.win::before { content: ''; position: absolute; left: var(--cut); right: 0; top: 0; height: 2px; background: linear-gradient(90deg, var(--accent), transparent 60%); }
+.win-h { display: flex; align-items: center; gap: 16px; padding: 16px 24px 14px; border-bottom: 1px solid var(--line); }
+.win-h h1 { font-size: 26px; letter-spacing: .5px; }
+.win-h .sp { flex: 1; }
+.win-b { padding: 20px 24px; overflow-y: auto; flex: 1; }
+.win-f { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-top: 1px solid var(--line); background: rgba(0,0,0,0.25); }
+.win-f .sp { flex: 1; }
+.card { position: relative; background: var(--panel-2); border: 1px solid var(--line); padding: 16px 18px; }
+.card > h3, .sect > h3 { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 14px; letter-spacing: 0; color: #b9c6d3; font-weight: 600; }
+.card > h3 .step, .sect > h3 .step { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; font: 700 12px var(--mono); color: var(--accent-ink); background: var(--accent); }
+.sect { margin-top: 20px; } .sect:first-child { margin-top: 0; }
+.row { display: flex; gap: 12px; align-items: center; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .5px; border: 1px solid var(--line-2); color: var(--muted); }
+.pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.ok { color: var(--ok); border-color: rgba(67,245,160,.4); } .pill.bad { color: var(--danger); border-color: rgba(255,61,90,.4); } .pill.warn { color: var(--warn); border-color: rgba(255,181,71,.4); }
+
+/* =====================================================================
+   MAIN MENU
+   ===================================================================== */
+#mainMenu { align-items: flex-start; justify-content: center; padding-left: 8vw; }
+.brand .eyebrow { margin-bottom: 6px; }
+.logo { font-size: 84px; font-weight: 700; letter-spacing: 6px; line-height: .95; margin: 0; font-stretch: condensed; }
+.logo span { color: var(--accent); text-shadow: 0 0 40px rgba(41,230,255,0.35); }
+.ver { margin-top: 10px; font: 12px var(--mono); color: var(--dim); }
+.mm-name { margin: 34px 0 22px; width: 360px; }
+.mm-name input { width: 100%; height: 44px; font-size: 17px; }
+.menu { display: flex; flex-direction: column; gap: 6px; width: 360px; }
+.mi { position: relative; display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 12px 16px; text-align: left; color: var(--text); background: rgba(9,14,20,0.6); border: 1px solid var(--line); border-left: 3px solid transparent; transition: background .12s, border-color .12s, padding-left .12s; }
+.mi .ic { grid-row: 1 / 3; font-size: 20px; color: var(--muted); text-align: center; }
+.mi b { font-size: 17px; font-weight: 700; }
+.mi small { font-size: 12px; color: var(--muted); }
+.mi:hover { background: rgba(41,230,255,0.1); border-color: var(--line-2); border-left-color: var(--accent); padding-left: 20px; }
+.mi:hover .ic { color: var(--accent); }
+.mi.primary { background: rgba(41,230,255,0.12); border-color: rgba(41,230,255,0.4); border-left-color: var(--accent); }
+.mi.primary .ic { color: var(--accent); }
+.mi.quiet { background: transparent; border-color: transparent; padding-top: 8px; padding-bottom: 8px; }
+.mi.quiet b { font-size: 14px; color: var(--muted); font-weight: 600; }
+.mm-foot { position: fixed; left: 8vw; bottom: 26px; font-size: 12px; color: var(--dim); letter-spacing: 1px; }
+
+/* =====================================================================
+   SETUP (legend + match/room settings)
+   ===================================================================== */
+#setup .win { --w: 1180px; }
+.setup-grid { display: grid; grid-template-columns: 400px 1fr; gap: 20px; }
+#legendGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lcard { position: relative; height: 112px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--panel-2); border: 1px solid var(--line); cursor: pointer; transition: .12s; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+.lcard:hover { background: var(--panel-3); border-color: var(--c); }
+.lcard.sel { background: linear-gradient(180deg, color-mix(in srgb, var(--c) 22%, transparent), transparent); border-color: var(--c); }
+.lcard.sel::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--c); }
+.lic { font-size: 34px; color: var(--c); line-height: 1; }
+.ln { font-weight: 700; letter-spacing: 2px; font-size: 15px; }
+.lr { font-size: 11px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
+#legendInfo h2 { font-size: 34px; letter-spacing: 4px; } #legendInfo h2 small { font-size: 13px; letter-spacing: 2px; color: var(--muted); margin-left: 8px; text-transform: uppercase; }
+.lore { color: var(--muted); margin: 4px 0 14px; }
+.ab { position: relative; padding: 10px 12px 10px 56px; margin-bottom: 6px; background: var(--panel-2); border-left: 2px solid var(--line-2); }
+.ab .tag { position: absolute; left: 12px; top: 10px; }
+.ab b { font-size: 15px; } .ab em { font-style: normal; font-size: 12px; color: var(--muted); margin-left: 6px; font-family: var(--mono); }
+.ab p { margin: 3px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.tag { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; font: 700 12px var(--mono); background: var(--panel-3); border: 1px solid var(--line-2); }
+.tag.q { color: var(--accent); border-color: var(--accent); } .tag.z { color: var(--gold); border-color: var(--gold); }
+#diffBtns { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.dbtn { text-align: left; padding: 10px 12px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); transition: .12s; }
+.dbtn b { font-size: 15px; } .dbtn small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; line-height: 1.4; }
+.dbtn:hover { border-color: var(--line-2); background: var(--panel-3); }
+.dbtn.sel { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.dbtn.sel b { color: var(--accent); }
+.range-row { display: flex; align-items: center; gap: 14px; } .range-row input[type=range] { flex: 1; max-width: 420px; }
+.range-val { font: 700 22px var(--mono); color: var(--accent); min-width: 44px; }
+#hostOpts .grid2 label { display: flex; flex-direction: column; gap: 6px; }
+#hostOpts input { width: 100%; }
+.info-strip { display: flex; gap: 10px; align-items: center; padding: 10px 14px; font-size: 13px; color: var(--muted); background: var(--panel-2); border-left: 2px solid var(--accent); }
+
+/* =====================================================================
+   ONLINE (server + room browser)
+   ===================================================================== */
+#online .win { --w: 1140px; }
+.online-grid { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
+#srvInput { width: 100%; }
+.srv { display: block; margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); padding-left: 14px; position: relative; }
+.srv::before { content: ''; position: absolute; left: 0; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+.srv.ok { color: var(--ok); } .srv.ok::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.srv.bad { color: var(--danger); } .srv.bad::before { background: var(--danger); }
+.divider { display: flex; align-items: center; gap: 10px; margin: 18px 0 14px; font-size: 12px; color: var(--dim); }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+#btnSrvOpen, #btnSrvStop { width: 100%; }
+#myServer { margin-top: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.7; background: rgba(67,245,160,0.05); border: 1px solid rgba(67,245,160,0.3); }
+#myServer code { display: block; margin: 2px 0 4px; font-size: 13px; color: var(--ok); user-select: all; overflow-wrap: anywhere; }
+#myServer button { height: 26px; padding: 0 10px; margin-left: 6px; font-size: 12px; vertical-align: middle; }
+.rooms-card { min-height: 420px; display: flex; flex-direction: column; }
+.room-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.room-tools .sp { flex: 1; }
+#codeInput { width: 150px; text-transform: uppercase; font-family: var(--mono); letter-spacing: 2px; }
+.room-head, .room { display: grid; grid-template-columns: 1fr 64px 92px 86px; gap: 12px; align-items: center; }
+.room-head { padding: 0 14px 6px; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--line); }
+#roomList { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow-y: auto; padding-top: 6px; }
+.room { padding: 11px 14px; background: var(--panel-2); border: 1px solid transparent; border-left: 2px solid var(--line-2); cursor: pointer; transition: .1s; }
+.room:hover { background: var(--accent-soft); border-color: var(--line-2); border-left-color: var(--accent); }
+.room.dis { opacity: .45; cursor: default; } .room.dis:hover { background: var(--panel-2); border-color: transparent; border-left-color: var(--line-2); }
+.room b { font-size: 15px; } .room small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.room code { font-size: 13px; color: var(--accent); letter-spacing: 1px; }
+.roomEmpty, #roomPh { padding: 40px 16px; text-align: center; color: var(--muted); font-size: 14px; line-height: 1.7; }
+#roomPh { display: none; flex: 1; flex-direction: column; align-items: center; justify-content: center; border: 1px dashed var(--line-2); }
+#roomPh b { color: var(--text); font-size: 16px; }
+#roomSect[style*="none"] ~ #roomPh { display: flex; }
+#pwBox { margin-bottom: 12px; padding: 14px; background: rgba(255,181,71,0.06); border: 1px solid rgba(255,181,71,0.35); }
+#pwBox h3 { font-size: 14px; margin-bottom: 10px; color: var(--warn); letter-spacing: 0; text-transform: none; }
+
+/* =====================================================================
+   LOBBY
+   ===================================================================== */
+#lobby .win { --w: 980px; }
+.lobby-grid { display: grid; grid-template-columns: 1fr 320px; gap: 16px; align-items: start; }
+#lobbyCode { display: flex; align-items: center; gap: 18px; padding: 14px 18px; margin-bottom: 16px; background: var(--accent-soft); border: 1px solid rgba(41,230,255,0.35); }
+#lobbyCode .lbl { font-size: 13px; color: var(--muted); }
+#lobbyCode .code { font: 700 40px var(--mono); letter-spacing: 8px; color: var(--accent); line-height: 1.1; }
+#lobbyCode .sp { flex: 1; }
+#lobbyPlayers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.lp { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--panel-2); border-left: 3px solid var(--c, var(--line-2)); }
+.lp .lic { font-size: 22px; width: 26px; text-align: center; }
+.lp .nm { flex: 1; min-width: 0; } .lp .nm b { display: block; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lp .nm small { color: var(--muted); font-size: 12px; }
+.lp em { font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: 1px; padding: 2px 6px; border: 1px solid currentColor; color: var(--gold); }
+.lp em.you { color: var(--accent); }
+.lp.empty { opacity: .35; border-left-color: var(--line); justify-content: center; font-size: 13px; color: var(--muted); }
+#lobbyCfg { font-size: 14px; line-height: 1.9; }
+#lobbyCfg .k { color: var(--muted); } #lobbyCfg b { color: var(--text); }
+#lobbyHostCtl { margin-top: 12px; }
+#lobbyHostCtl select { width: 100%; }
+#lobbyHostCtl .range-row input { max-width: none; }
+#lobbyStatus { font-size: 14px; color: var(--muted); }
+#lobbyHostInfo { display: none !important; }
+
+/* =====================================================================
+   SETTINGS / CONTROLS / PAUSE / RESULTS
+   ===================================================================== */
+#settings .win { --w: 820px; }
+.sgroup { margin-bottom: 18px; }
+.sgroup h3 { font-size: 14px; color: var(--accent); font-weight: 600; margin-bottom: 4px; }
+.srow { display: grid; grid-template-columns: 1fr 260px 90px; gap: 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.srow > span { font-size: 15px; } .srow > span small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.srow select { grid-column: 2 / 4; }
+.srow input[type=checkbox], .srow input[type=color] { grid-column: 3; justify-self: center; }
+#controls .win { --w: 920px; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; }
+.krow { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.krow > span:last-child { color: var(--muted); line-height: 1.5; }
+.krow.wide { grid-column: 1 / 3; }
+.rules { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 18px; }
+.rules .card { font-size: 13px; color: var(--muted); line-height: 1.6; } .rules .card b { display: block; color: var(--text); font-size: 14px; margin-bottom: 4px; }
+#pause .win { --w: 420px; }
+#pause .win-b { display: flex; flex-direction: column; gap: 8px; }
+#pause .btn { width: 100%; height: 50px; }
+#over .win { --w: 820px; }
+#over .win-b { text-align: center; padding-top: 28px; }
+#overTitle { font-size: 64px; letter-spacing: 8px; line-height: 1; margin: 6px 0 8px; font-stretch: condensed; }
+#overTitle.champ { color: var(--gold); text-shadow: 0 0 40px rgba(255,210,90,0.45); }
+#overSub { color: var(--muted); font-size: 16px; }
+#overStats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 24px 0 4px; text-align: left; }
+.stat { padding: 12px 14px; background: var(--panel-2); border-left: 2px solid var(--line-2); }
+.stat span { display: block; font-size: 12px; color: var(--muted); } .stat b { font: 700 24px var(--font); }
+.stat:first-child { border-left-color: var(--accent); } .stat:first-child b { color: var(--accent); }
+#overCount { font-size: 14px; color: var(--accent); }
+
+/* ---------------- backpack ---------------- */
+#bag { position: fixed; inset: 0; z-index: 15; display: none; align-items: center; justify-content: center; background: rgba(2,4,8,0.6); }
+#bag .win { --w: 1000px; }
+#bag h3 { margin: 16px 0 8px; font-size: 14px; color: #b9c6d3; font-weight: 600; }
+#bag h3:first-child { margin-top: 0; }
+#bagWeapons { display: grid; grid-template-columns: 1fr 1fr 0.6fr; gap: 8px; }
+.bslot { position: relative; min-height: 96px; padding: 12px 14px; background: var(--panel-2); border: 1px solid var(--line); }
+.bslot.on { border-color: var(--accent); background: var(--accent-soft); } .bslot.empty { opacity: .45; }
+.bslot b { display: block; margin-left: 24px; font-size: 20px; } .bslot small { display: block; color: var(--muted); }
+.bk { position: absolute; left: 10px; top: 10px; font: 700 14px var(--mono); color: var(--accent); }
+.bm { margin-top: 6px; font-weight: 700; }
+.bslot button { position: absolute; right: 10px; bottom: 10px; height: 26px; padding: 0 10px; font-size: 12px; color: var(--text); background: rgba(255,61,90,0.12); border: 1px solid rgba(255,61,90,0.5); }
+.bgrid { display: flex; gap: 8px; flex-wrap: wrap; }
+.bcell { width: 150px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); }
+.bcell i { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin-right: 6px; }
+.bcell b { font-size: 20px; } .bcell small { display: block; color: var(--muted); } .bcell em { display: block; font-size: 11px; color: var(--dim); font-style: normal; }
+.bcell.use { cursor: pointer; } .bcell.use:hover { border-color: var(--accent); }
+
+/* =====================================================================
+   HUD
+   ===================================================================== */
 #hud { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 10; }
 #crosshair { position: absolute; left: 50%; top: 50%; --gap: 6px; }
 #crosshair i { position: absolute; background: var(--xh); box-shadow: 0 0 2px #000; display: none; }
@@ -75,11 +282,10 @@ h1.st { margin: 0 0 14px; font-size: 28px; }
 #hitmarker i { position: absolute; width: 12px; height: 2px; background: #fff; box-shadow: 0 0 2px #000; }
 #hitmarker i:nth-child(1) { transform: translate(5px, 5px) rotate(45deg); } #hitmarker i:nth-child(2) { transform: translate(-17px, 5px) rotate(-45deg); }
 #hitmarker i:nth-child(3) { transform: translate(5px, -7px) rotate(-45deg); } #hitmarker i:nth-child(4) { transform: translate(-17px, -7px) rotate(45deg); }
-#hitmarker.head i { background: #ffd040; } #hitmarker.kill i { background: #ff3030; width: 16px; }
+#hitmarker.head i { background: var(--gold); } #hitmarker.kill i { background: var(--danger); width: 16px; }
 #scope { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 0, transparent 34vh, #000 34.2vh); }
 #scope::before, #scope::after { content: ''; position: absolute; background: #000; }
 #scope::before { left: 50%; top: 16vh; bottom: 16vh; width: 1px; } #scope::after { top: 50%; left: calc(50% - 34vh); right: calc(50% - 34vh); height: 1px; }
-/* 2x marksman scope: wide clear view, thin ring, soft edge, no solid block */
 #scope.lite { background: radial-gradient(circle at center, transparent 0, transparent 44vh, rgba(0,0,0,0.35) 44.5vh, rgba(0,0,0,0.6) 70vh); }
 #scope.lite::before { left: calc(50% - 44vh); top: calc(50% - 44vh); width: 88vh; height: 88vh; bottom: auto; border-radius: 50%; background: none; border: 3px solid rgba(15,18,22,0.85); box-sizing: border-box; }
 #scope.lite::after { left: calc(50% - 1px); top: calc(50% + 6px); width: 2px; height: 10vh; right: auto; background: rgba(255,60,60,0.75); }
@@ -91,100 +297,89 @@ h1.st { margin: 0 0 14px; font-size: 28px; }
 #flash { position: absolute; inset: 0; opacity: 0; transition: opacity .4s; }
 #indicators { position: absolute; left: 50%; top: 50%; }
 .ind { position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; display: none; }
-/* hit direction: thick red arc + arrowhead pointing at the shooter */
 .ind::before { content: ''; position: absolute; left: 50%; top: -150px; width: 150px; margin-left: -75px; height: 46px; border-top: 9px solid rgba(255,30,30,0.95); border-radius: 50% 50% 0 0; filter: drop-shadow(0 0 8px rgba(255,0,0,0.9)); }
 .ind i { position: absolute; left: 50%; top: -176px; margin-left: -16px; width: 0; height: 0; border-left: 16px solid transparent; border-right: 16px solid transparent; border-bottom: 24px solid rgba(255,40,40,0.95); filter: drop-shadow(0 0 6px rgba(255,0,0,0.9)); }
 #edgeGlows { position: absolute; inset: 0; overflow: hidden; }
 .indGlow { position: absolute; left: -45vh; top: -45vh; width: 90vh; height: 90vh; display: none; border-radius: 50%; background: radial-gradient(circle, rgba(255,20,20,0.75) 0%, rgba(255,0,0,0.35) 35%, transparent 68%); }
 #hitAura { background: radial-gradient(ellipse at center, transparent 50%, rgba(255,20,20,0.35) 75%, rgba(200,0,0,0.8) 100%); box-shadow: inset 0 0 90px 20px rgba(255,0,0,0.6); transition: none; }
-#numbers .dnum { position: absolute; left: 0; top: 0; font-weight: 900; text-shadow: 0 0 3px #000, 0 0 6px #000; display: none; }
-.dnum.head { text-decoration: underline; text-decoration-color: #ffd040; }
-#topbar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; }
-.chip { background: var(--panel); border: 1px solid var(--line); padding: 6px 14px; border-radius: 4px; font-weight: 700; font-size: 15px; }
-.chip b { color: var(--accent); }
-#lives { color: #ff5a5a; letter-spacing: 3px; }
-#mapbox { position: absolute; top: 28px; left: 14px; width: 170px; }
-#minimap { display: block; width: 170px; height: 170px; border-radius: 6px; }
-#ringInfo { margin-top: 5px; font-size: 12px; line-height: 1.45; background: rgba(0,0,0,0.5); padding: 4px 7px; border-radius: 4px; }
-#ringInfo b { color: #fff; } #ringInfo .bad { color: #ff6080; }
 #stormOverlay { background: radial-gradient(ellipse at center, rgba(255,40,90,0.12) 30%, rgba(200,20,80,0.5) 100%); opacity: 0; transition: opacity .4s; }
-.srv { margin: 4px 0 14px; font-size: 14px; opacity: .85; } .srv.ok { color: #7dffb0; } .srv.bad { color: #ff7070; }
-#myServer { margin-top: 10px; padding: 10px 14px; background: rgba(125,255,176,0.07); border: 1px solid rgba(125,255,176,0.35); border-radius: 6px; font-size: 14px; line-height: 1.7; }
-#myServer code { font-size: 15px; color: #7dffb0; user-select: all; } #myServer button { margin-left: 8px; padding: 3px 10px; font-size: 12px; }
-#roomList { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; }
-.room { display: grid; grid-template-columns: 1fr auto auto auto; gap: 16px; align-items: center; padding: 10px 14px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; cursor: pointer; }
-.room:hover { background: rgba(125,255,176,0.1); border-color: #7dffb0; }
-.room.dis { opacity: .45; cursor: default; } .room.dis:hover { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.1); }
-.room b { font-size: 16px; } .room small { opacity: .65; display: block; font-size: 12px; } .room code { opacity: .8; }
-.roomEmpty { opacity: .6; padding: 14px; }
-#lobbyCode { text-align: center; margin: 4px 0 10px; } #lobbyCode .code { font-size: 44px; font-weight: 900; letter-spacing: 8px; color: #7dffb0; font-family: Consolas, monospace; }
-#lobbyCode button { margin-left: 10px; vertical-align: middle; }
-#feed { position: absolute; top: 14px; right: 18px; width: 420px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.feedItem { background: rgba(0,0,0,0.55); padding: 4px 10px; border-radius: 3px; font-size: 14px; }
-.feedItem.me { background: rgba(255,78,58,0.55); }
-#toast { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 800; opacity: 0; transition: opacity .2s; text-shadow: 0 2px 6px #000; white-space: nowrap; }
-#toast.show { opacity: 1; } #toast.bad { color: #ff6060; } #toast.kill { color: #ff3a3a; font-size: 30px; letter-spacing: 3px; } #toast.knock { color: #ffb040; font-size: 26px; } #toast.loot { color: #9fe6ff; font-size: 18px; }
+#numbers .dnum { position: absolute; left: 0; top: 0; font-weight: 700; text-shadow: 0 0 3px #000, 0 0 6px #000; display: none; }
+.dnum.head { text-decoration: underline; text-decoration-color: var(--gold); }
+
+/* top center: status chips */
+#topbar { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; }
+.chip { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 16px; font-size: 14px; font-weight: 600; background: rgba(6,10,15,0.72); border-bottom: 2px solid var(--line-2); letter-spacing: .5px; }
+.chip b { color: var(--accent); font: 700 18px var(--font); }
+#lives { color: var(--danger); letter-spacing: 4px; font-size: 16px; }
+#timer { font-family: var(--mono); color: var(--muted); }
+
+/* top left: minimap + ring */
+#mapbox { position: absolute; top: 34px; left: 18px; width: 176px; }
+#minimap { display: block; width: 176px; height: 176px; border: 1px solid var(--line-2); }
+#mapbox::before, #mapbox::after { content: ''; position: absolute; width: 14px; height: 14px; border: 2px solid var(--accent); }
+#mapbox::before { left: -3px; top: -3px; border-right: 0; border-bottom: 0; } #mapbox::after { left: 165px; top: 165px; border-left: 0; border-top: 0; }
+#ringInfo { margin-top: 6px; padding: 6px 9px; font-size: 12px; line-height: 1.5; background: rgba(6,10,15,0.72); border-left: 2px solid var(--accent); }
+#ringInfo b { color: #fff; } #ringInfo .bad { color: var(--danger); }
+
+/* top right: kill feed */
+#feed { position: absolute; top: 16px; right: 18px; width: 420px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.feedItem { padding: 5px 12px; font-size: 13px; background: rgba(6,10,15,0.72); border-right: 2px solid var(--line-2); }
+.feedItem.me { border-right-color: var(--accent); background: rgba(41,230,255,0.16); }
+#toast { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 700; letter-spacing: 1px; opacity: 0; transition: opacity .2s; text-shadow: 0 2px 8px #000; white-space: nowrap; }
+#toast.show { opacity: 1; } #toast.bad { color: #ff6a7d; } #toast.kill { color: var(--danger); font-size: 30px; letter-spacing: 6px; } #toast.knock { color: var(--warn); font-size: 26px; letter-spacing: 3px; } #toast.loot { color: #9fe6ff; font-size: 18px; }
+
+/* bottom left: legend, abilities, vitals */
 #bl { position: absolute; left: 24px; bottom: 22px; width: 360px; }
-#legendName { font-weight: 900; letter-spacing: 3px; font-size: 18px; }
-.bar { height: 14px; background: rgba(0,0,0,0.55); border: 1px solid var(--line); margin-top: 5px; position: relative; }
+#legendName { font-weight: 700; letter-spacing: 4px; font-size: 16px; margin-bottom: 2px; }
+.bar { position: relative; height: 14px; margin-top: 4px; background: rgba(6,10,15,0.72); clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
 .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; }
+#hpFill { background: #f2f6fa; }
 #shieldBar { height: 10px; } #shieldBar::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0, transparent calc(var(--seg, 25%) - 3px), rgba(0,0,0,0.85) calc(var(--seg, 25%) - 3px), rgba(0,0,0,0.85) var(--seg, 25%)); }
-#evoBar { height: 4px; margin-top: 3px; width: 100%; } #evoText { font-size: 11px; opacity: .8; margin-top: 2px; letter-spacing: .5px; }
-#hpText { font-size: 12px; opacity: .8; margin-top: 3px; }
-#abil { display: flex; gap: 10px; margin-bottom: 10px; }
-.abox { width: 64px; height: 64px; background: var(--panel); border: 1px solid var(--line); position: relative; overflow: hidden; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 28px; }
-.abox .cd { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.7); }
-.abox .key { position: absolute; left: 3px; top: 1px; font-size: 11px; font-weight: 700; opacity: .8; }
-.abox .tm { position: absolute; right: 3px; bottom: 1px; font-size: 12px; font-weight: 700; }
-.abox .nm { position: absolute; bottom: -18px; font-size: 10px; white-space: nowrap; }
-#ult.ready { border-color: #ffd040; box-shadow: 0 0 14px #ffd040; }
+#evoBar { height: 4px; margin-top: 4px; width: 100%; clip-path: none; } #evoText { font-size: 11px; color: var(--muted); margin-top: 3px; letter-spacing: 1px; }
+#hpText { font: 12px var(--mono); color: var(--muted); margin-top: 3px; }
+#abil { display: flex; gap: 8px; margin-bottom: 12px; }
+.abox { position: relative; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; font-size: 26px; background: rgba(6,10,15,0.72); border: 1px solid var(--line-2); overflow: hidden; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+.abox .cd { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.72); }
+.abox .key { position: absolute; left: 5px; top: 2px; font: 700 11px var(--mono); color: var(--accent); }
+.abox .tm { position: absolute; right: 5px; bottom: 2px; font: 700 12px var(--mono); }
+#ult.ready { border-color: var(--gold); box-shadow: inset 0 0 18px rgba(255,210,90,0.45); }
+
+/* bottom right: weapon + inventory */
 #br { position: absolute; right: 24px; bottom: 22px; text-align: right; }
-#wslots { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
-#wslots div { background: var(--panel); border: 1px solid var(--line); padding: 4px 12px; font-size: 13px; opacity: .55; }
-#wslots div.on { opacity: 1; border-color: var(--accent); }
-#ammo { font-size: 52px; font-weight: 900; line-height: 1; } #ammo.low { color: #ff5050; }
-#ammoMax { font-size: 20px; opacity: .6; } #wclass { font-size: 12px; opacity: .6; letter-spacing: 1px; }
-#inv { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
-.item { width: 62px; background: var(--panel); border: 1px solid var(--line); padding: 4px; text-align: center; position: relative; font-size: 15px; }
-.item i { display: block; width: 18px; height: 18px; margin: 2px auto; border-radius: 3px; }
-.item .k { position: absolute; left: 3px; top: 1px; font-size: 10px; opacity: .7; } .item small { display: block; font-size: 9px; opacity: .6; white-space: nowrap; overflow: hidden; }
+#wslots { display: flex; gap: 4px; justify-content: flex-end; margin-bottom: 8px; }
+#wslots div { padding: 5px 12px; font-size: 13px; background: rgba(6,10,15,0.72); border-bottom: 2px solid transparent; color: var(--muted); }
+#wslots div.on { color: var(--text); border-bottom-color: var(--accent); }
+#wclass { font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; }
+#ammo { font: 700 56px var(--font); line-height: 1; } #ammo.low { color: var(--danger); }
+#ammoMax { font: 600 20px var(--font); }
+#inv { display: flex; gap: 4px; justify-content: flex-end; margin-top: 10px; }
+.item { position: relative; width: 62px; padding: 5px 4px; text-align: center; font-size: 15px; font-weight: 700; background: rgba(6,10,15,0.72); border-bottom: 2px solid var(--line-2); }
+.item i { display: block; width: 16px; height: 16px; margin: 2px auto; }
+.item .k { position: absolute; left: 4px; top: 2px; font: 10px var(--mono); color: var(--muted); } .item small { display: block; font-size: 9px; font-weight: 400; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .item.empty { opacity: .35; }
+.hint { font-size: 11px; color: var(--muted); margin-top: 6px; letter-spacing: .5px; }
+
+/* center prompts */
 #prog { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); width: 300px; text-align: center; }
-#prog .bar { height: 8px; } #progFill { background: #fff; } #progText { font-size: 14px; margin-top: 4px; text-shadow: 0 1px 3px #000; }
-#prompt { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); background: rgba(0,0,0,0.6); padding: 6px 14px; border-radius: 4px; font-size: 16px; font-weight: 700; }
-#sky { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); text-align: center; text-shadow: 0 2px 6px #000; }
-#sky b { font-size: 26px; display: block; } #sky span { opacity: .85; }
-#deadOverlay { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(40,0,0,0.35), rgba(0,0,0,0.7)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; font-size: 22px; font-weight: 800; text-shadow: 0 2px 8px #000; }
-#deathCard { min-width: 420px; max-width: 520px; background: rgba(12,14,18,0.88); border: 1px solid rgba(255,60,60,0.5); border-left: 5px solid #ff3a3a; border-radius: 8px; padding: 16px 22px; box-shadow: 0 8px 30px rgba(0,0,0,0.6); font-weight: 600; text-shadow: none; }
+#prog .bar { height: 6px; clip-path: none; } #progFill { background: var(--accent); } #progText { font-size: 14px; margin-top: 6px; text-shadow: 0 1px 3px #000; }
+#prompt { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); padding: 7px 16px; font-size: 15px; font-weight: 600; background: rgba(6,10,15,0.78); border-left: 2px solid var(--accent); }
+#sky { position: absolute; left: 50%; top: 28%; transform: translateX(-50%); text-align: center; text-shadow: 0 2px 6px #000; }
+#sky b { display: block; font-size: 24px; letter-spacing: 3px; } #sky span { color: #cfe0ec; }
+#deadOverlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; font-size: 20px; font-weight: 600; background: radial-gradient(ellipse at center, rgba(40,0,8,0.35), rgba(0,0,0,0.75)); text-shadow: 0 2px 8px #000; }
+#deathCard { min-width: 440px; max-width: 520px; padding: 18px 22px; background: var(--panel); border: 1px solid rgba(255,61,90,0.35); border-left: 3px solid var(--danger); clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); text-shadow: none; font-weight: 400; }
 #deathCard:empty { display: none; }
-.dcTitle { font-size: 13px; letter-spacing: 3px; color: #ff6060; text-transform: uppercase; }
-.dcName { font-size: 34px; font-weight: 900; margin: 2px 0; }
-.dcSub { font-size: 14px; opacity: .75; margin-bottom: 10px; }
-.dcGrid { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 10px; }
-.dcRow { display: flex; justify-content: space-between; gap: 20px; font-size: 15px; } .dcRow span { opacity: .7; } .dcRow b { color: #fff; } .dcRow:empty { display: none; }
+.dcTitle { font-size: 13px; color: var(--danger); font-weight: 600; }
+.dcName { font-size: 34px; font-weight: 700; margin: 2px 0; letter-spacing: 1px; }
+.dcSub { font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+.dcGrid { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.dcRow { display: flex; justify-content: space-between; gap: 20px; font-size: 15px; } .dcRow span { color: var(--muted); } .dcRow b { color: #fff; } .dcRow:empty { display: none; }
 .dcSh { font-style: normal; margin-right: 8px; }
-.dcOthers { margin-top: 10px; font-size: 13px; opacity: .65; }
-#warn { position: absolute; top: 38%; left: 50%; transform: translateX(-50%); color: #ff4040; font-weight: 900; font-size: 18px; text-shadow: 0 0 8px #f00; }
-#drone { position: absolute; left: 24px; bottom: 200px; color: #4dff9a; font-weight: 700; }
-#speed { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font-size: 13px; opacity: .6; }
-#fps { position: fixed; left: 8px; top: 6px; font-size: 12px; color: #7dffb0; z-index: 30; text-shadow: 0 0 2px #000; }
-.hint { font-size: 11px; opacity: .65; margin-top: 4px; }
-#bag { position: fixed; inset: 0; z-index: 15; display: none; align-items: center; justify-content: center; background: rgba(4,6,10,0.55); }
-#bag .panel { width: min(1000px, 96vw); }
-#bag h2 { margin: 0 0 10px; letter-spacing: 2px; } #bag h3 { margin: 14px 0 6px; font-size: 13px; opacity: .7; text-transform: uppercase; letter-spacing: 1px; }
-#bagWeapons { display: grid; grid-template-columns: 1fr 1fr 0.6fr; gap: 10px; }
-.bslot { background: #121821; border: 2px solid #26303c; border-radius: 6px; padding: 10px 12px; position: relative; min-height: 96px; }
-.bslot.on { border-color: var(--accent); } .bslot.empty { opacity: .5; }
-.bslot b { font-size: 20px; display: block; margin-left: 22px; } .bslot small { opacity: .65; display: block; }
-.bk { position: absolute; left: 8px; top: 8px; font-weight: 900; color: #ffd27a; }
-.bm { margin-top: 6px; font-weight: 700; }
-.bslot button { position: absolute; right: 8px; bottom: 8px; background: #3a2020; color: #fff; border: 1px solid #844; border-radius: 3px; padding: 3px 10px; }
-.bgrid { display: flex; gap: 8px; flex-wrap: wrap; }
-.bcell { width: 150px; background: #121821; border: 1px solid #26303c; border-radius: 6px; padding: 8px 10px; }
-.bcell i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: middle; margin-right: 6px; }
-.bcell b { font-size: 20px; } .bcell small { display: block; opacity: .75; } .bcell em { display: block; font-size: 11px; opacity: .5; font-style: normal; }
-.bcell.use { cursor: pointer; } .bcell.use:hover { border-color: #7dffb0; }
-#clickLock { position: absolute; left: 50%; top: 45%; transform: translateX(-50%); background: rgba(0,0,0,0.7); padding: 10px 18px; border-radius: 6px; font-weight: 700; display: none; }
+.dcOthers { margin-top: 10px; font-size: 13px; color: var(--muted); }
+#warn { position: absolute; top: 38%; left: 50%; transform: translateX(-50%); color: var(--danger); font-weight: 700; font-size: 18px; letter-spacing: 2px; text-shadow: 0 0 8px #f00; }
+#drone { position: absolute; left: 24px; bottom: 210px; color: var(--ok); font-weight: 600; }
+#speed { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font: 12px var(--mono); color: var(--muted); }
+#fps { position: fixed; left: 8px; top: 6px; z-index: 30; font: 11px var(--mono); color: var(--ok); text-shadow: 0 0 2px #000; }
+#clickLock { position: absolute; left: 50%; top: 45%; transform: translateX(-50%); display: none; padding: 10px 18px; font-weight: 600; background: rgba(6,10,15,0.85); border-left: 2px solid var(--accent); }
 </style>
 </head>
 <body>
@@ -209,23 +404,23 @@ h1.st { margin: 0 0 14px; font-size: 28px; }
   <div id="numbers"></div>
   <div id="topbar">
     <div class="chip" id="lives"></div>
-    <div class="chip">เหลือ <b id="aliveCount">0</b> คน</div>
-    <div class="chip">Kills <b id="kills">0</b></div>
+    <div class="chip">เหลือ <b id="aliveCount">0</b></div>
+    <div class="chip">KILLS <b id="kills">0</b></div>
     <div class="chip" id="timer">0:00</div>
   </div>
-  <div id="mapbox"><canvas id="minimap" width="170" height="170"></canvas><div id="ringInfo"></div></div>
+  <div id="mapbox"><canvas id="minimap" width="176" height="176"></canvas><div id="ringInfo"></div></div>
   <div id="feed"></div>
   <div id="toast"></div>
   <div id="warn" style="display:none">⚠ มีศัตรูกำลังเล็งคุณ</div>
   <div id="drone" style="display:none">✚ Heal Drone ทำงาน</div>
-  <div id="sky" style="display:none"><b>🪂 กำลังกระโดดร่ม</b><span id="skyAlt"></span><br><span>ก้มหน้า = ดิ่งเร็ว · มองตรง = ร่อนไกล · WASD บังคับทิศ</span></div>
+  <div id="sky" style="display:none"><b>กำลังกระโดดร่ม</b><span id="skyAlt"></span><br><span>ก้มหน้า = ดิ่งเร็ว · มองตรง = ร่อนไกล · WASD บังคับทิศ</span></div>
   <div id="prompt" style="display:none"></div>
   <div id="prog" style="display:none"><div class="bar"><div class="fill" id="progFill"></div></div><div id="progText"></div></div>
   <div id="bl">
     <div id="abil">
       <div class="abox" id="tac"><span class="key">Q</span><span id="tacIcon"></span><div class="cd" id="tacCd"></div><span class="tm" id="tacTime"></span></div>
       <div class="abox" id="ult"><span class="key">Z</span><span id="ultIcon"></span><div class="cd" id="ultCd"></div><span class="tm" id="ultTime"></span></div>
-      <div style="align-self:flex-end;font-size:12px;opacity:.75;line-height:1.5"><div id="tacName"></div><div id="ultName"></div></div>
+      <div style="align-self:flex-end;font-size:12px;color:var(--muted);line-height:1.6"><div id="tacName"></div><div id="ultName"></div></div>
     </div>
     <div id="legendName"></div>
     <div class="bar" id="shieldBar"><div class="fill" id="shieldFill"></div></div>
@@ -239,155 +434,193 @@ h1.st { margin: 0 0 14px; font-size: 28px; }
     <div id="wclass"></div>
     <div><span id="ammo">0</span> <span id="ammoMax"></span></div>
     <div id="inv"></div>
-    <div class="hint">[4] Heal อัตโนมัติ · [Tab] เปิดกระเป๋า · [E] เก็บของ</div>
+    <div class="hint"><kbd>4</kbd> ฮีล · <kbd>Tab</kbd> กระเป๋า · <kbd>E</kbd> เก็บของ</div>
   </div>
   <div id="speed"></div>
   <div id="clickLock">คลิกที่จอเพื่อควบคุม</div>
   <div id="deadOverlay" style="display:none"><div id="deathCard"></div><span id="deadText"></span></div>
 </div>
 
-<!-- ================= Menus ================= -->
-<div id="bag"><div class="panel">
-  <h2>🎒 กระเป๋า <small style="font-size:13px;opacity:.6;letter-spacing:0">Tab / Esc เพื่อปิด · คลิกยาเพื่อใช้</small></h2>
-  <h3>อาวุธ</h3><div id="bagWeapons"></div>
-  <div class="row"><div style="flex:1"><h3>กระสุน</h3><div class="bgrid" id="bagAmmo"></div></div><div><h3>เกราะ</h3><div class="bgrid" id="bagArmor"></div></div></div>
-  <h3>ยา / ชิลด์</h3><div class="bgrid" id="bagHeals"></div>
+<!-- ================= Backpack ================= -->
+<div id="bag"><div class="win">
+  <div class="win-h"><div><div class="eyebrow">Inventory</div><h1>กระเป๋า</h1></div><div class="sp"></div><span class="muted" style="font-size:13px"><kbd>Tab</kbd> / <kbd>Esc</kbd> ปิด · คลิกยาเพื่อใช้</span></div>
+  <div class="win-b">
+    <h3>อาวุธ</h3><div id="bagWeapons"></div>
+    <div class="row" style="align-items:flex-start;gap:20px"><div style="flex:1"><h3>กระสุน</h3><div class="bgrid" id="bagAmmo"></div></div><div><h3>เกราะ</h3><div class="bgrid" id="bagArmor"></div></div></div>
+    <h3>ยา / ชิลด์</h3><div class="bgrid" id="bagHeals"></div>
+  </div>
 </div></div>
 
+<!-- ================= Main menu ================= -->
 <div class="screen" id="mainMenu">
-  <h1 class="logo">DROP<span>ZONE</span></h1>
-  <div class="sub">AIM &amp; MOVEMENT TRAINER · 60 PLAYER SOLO</div>
-  <div class="sub" id="verText" style="opacity:.6;font-size:12px;margin-top:-4px"></div>
-  <div class="namebox">ชื่อผู้เล่น <input type="text" id="nameInput" maxlength="16"></div>
-  <button class="mbtn" id="btnSolo">เล่นคนเดียว<small>ลงมามือเปล่า หาของ แล้วสู้กับบอท 59 ตัว</small></button>
-  <button class="mbtn" id="btnOnline">เล่นออนไลน์<small>เข้าเซิร์ฟเวอร์ · สร้างห้อง / เข้าร่วมห้องกับเพื่อน</small></button>
-  <button class="mbtn" id="btnSettings">ตั้งค่า<small>Sensitivity · FOV · FPS</small></button>
-  <button class="mbtn" id="btnControls">วิธีเล่น / ปุ่มควบคุม</button>
-  <button class="mbtn" id="btnQuit">ออกจากเกม</button>
+  <div class="brand">
+    <div class="eyebrow">Aim &amp; Movement Trainer</div>
+    <h1 class="logo">DROP<span>ZONE</span></h1>
+    <div class="ver" id="verText"></div>
+  </div>
+  <label class="field mm-name"><span class="flabel">ชื่อผู้เล่น</span><input type="text" id="nameInput" maxlength="16" placeholder="ตั้งชื่อของคุณ"></label>
+  <nav class="menu">
+    <button class="mi primary" id="btnSolo"><span class="ic">▶</span><b>เล่นคนเดียว</b><small>ลงมามือเปล่า ฟามของ แล้วสู้กับบอท</small></button>
+    <button class="mi" id="btnOnline"><span class="ic">◎</span><b>เล่นออนไลน์</b><small>เข้าเซิร์ฟเวอร์ · สร้างห้อง / เข้าร่วมห้อง</small></button>
+    <button class="mi" id="btnSettings"><span class="ic">⚙</span><b>ตั้งค่า</b><small>เมาส์ · ภาพ · เสียง</small></button>
+    <button class="mi" id="btnControls"><span class="ic">⌨</span><b>วิธีเล่น</b><small>ปุ่มควบคุมและกติกา</small></button>
+    <button class="mi quiet" id="btnQuit"><span class="ic">⏻</span><b>ออกจากเกม</b></button>
+  </nav>
+  <div class="mm-foot">60 PLAYER SOLO · BATTLE ROYALE TRAINING</div>
 </div>
 
+<!-- ================= Setup: legend + match / room ================= -->
 <div class="screen" id="setup">
-  <div class="panel wrap">
-    <h1 class="st" id="setupTitle"></h1>
-    <div class="row" style="flex-wrap:wrap">
-      <div><h3 style="margin:0 0 8px;opacity:.8">เลือกตัวละคร</h3><div id="legendGrid"></div></div>
-      <div id="legendInfo"></div>
-    </div>
-    <div class="sect"><h3>อาวุธ</h3><div class="note" style="margin:0">ลงมามือเปล่าเหมือน Apex — ต้องหาปืน กระสุน เกราะ และยาบนพื้นเอง (มีตามตึก บ้าน หอคอย และทั่วแมพ)</div></div>
-    <div class="sect" style="display:none"><h3>อาวุธ (2 ช่อง)</h3>
-      <div class="row"><label>ช่อง 1 <select id="w1Sel"></select></label><label>ช่อง 2 <select id="w2Sel"></select></label></div>
-      <div id="wStats"></div>
-    </div>
-    <div id="hostOpts" class="sect"><h3>ตั้งค่าห้อง</h3>
-      <div class="row" style="gap:18px;flex-wrap:wrap">
-        <label>ชื่อห้อง <input type="text" id="roomName" maxlength="32" style="width:240px"></label>
-        <label>รหัสผ่าน <input type="text" id="roomPw" maxlength="32" placeholder="เว้นว่าง = ไม่ใส่รหัส" style="width:200px"></label>
+  <div class="win">
+    <div class="win-h"><button class="back" id="btnBack">กลับ</button><div><div class="eyebrow" id="setupStep">เตรียมตัว</div><h1 id="setupTitle"></h1></div></div>
+    <div class="win-b">
+      <div class="setup-grid">
+        <div class="sect"><h3><span class="step">1</span>เลือกตัวละคร</h3><div id="legendGrid"></div></div>
+        <div class="sect" id="legendInfo"></div>
       </div>
-      <div class="note">ไม่ใส่รหัสผ่าน = ใครก็เข้าได้ · ใส่รหัสผ่าน = ห้องจะขึ้น 🔒 และเพื่อนต้องใส่รหัสก่อนเข้า</div>
+      <div class="sect" style="display:none"><h3>อาวุธ</h3>
+        <div class="row"><label>ช่อง 1 <select id="w1Sel"></select></label><label>ช่อง 2 <select id="w2Sel"></select></label></div>
+        <div id="wStats"></div>
+      </div>
+      <div id="hostOpts" class="sect"><h3><span class="step">2</span>ตั้งค่าห้อง</h3>
+        <div class="grid2">
+          <label><span class="flabel">ชื่อห้อง</span><input type="text" id="roomName" maxlength="32"></label>
+          <label><span class="flabel">รหัสผ่าน (ไม่บังคับ)</span><input type="text" id="roomPw" maxlength="32" placeholder="เว้นว่าง = ใครก็เข้าได้"></label>
+        </div>
+        <div class="note">ใส่รหัสผ่าน ห้องจะขึ้น 🔒 และเพื่อนต้องใส่รหัสก่อนเข้า</div>
+      </div>
+      <div id="roomOpts">
+        <div class="sect"><h3><span class="step" id="diffStep">2</span>ความโหดของบอท</h3><div id="diffBtns"></div></div>
+        <div class="sect"><h3>จำนวนผู้เล่นในแมตช์ (รวมบอท)</h3>
+          <div class="range-row"><input type="range" id="totalRange" min="2" max="60" step="1"><span class="range-val" id="totalVal">60</span><span class="muted">คน · Solo ไม่มีทีม</span></div>
+        </div>
+      </div>
+      <div id="joinOpts" style="display:none"></div>
+      <div class="info-strip" style="margin-top:20px">ลงมามือเปล่า — หาปืน กระสุน เกราะ และยาบนพื้นตามตึก บ้าน หอคอย และทั่วแมพ</div>
     </div>
-    <div id="roomOpts">
-      <div class="sect"><h3>ความโหดของบอท</h3><div id="diffBtns"></div></div>
-      <div class="sect"><h3>ผู้เล่นในห้อง: <span id="totalVal">60</span> คน (ไม่มีทีม — Solo)</h3><input type="range" id="totalRange" min="2" max="60" step="1" style="width:360px"></div>
-    </div>
-    <div id="joinOpts" style="display:none"></div>
-    <div class="row"><button class="go" id="btnGo">เริ่มเกม ▶</button><button class="ghost" id="btnBack">กลับ</button></div>
+    <div class="win-f"><span class="muted" id="setupHint" style="font-size:13px"></span><div class="sp"></div><button class="btn primary lg" id="btnGo">เริ่มเกม</button></div>
   </div>
 </div>
 
+<!-- ================= Online: server + rooms ================= -->
 <div class="screen" id="online">
-  <div class="panel" style="width:min(860px,94vw)">
-    <h1 class="st">เล่นออนไลน์</h1>
-    <div class="sect" style="margin-top:6px"><h3>เซิร์ฟเวอร์</h3>
-      <div class="row" style="flex-wrap:wrap;gap:10px;align-items:center">
-        <input type="text" id="srvInput" placeholder="ที่อยู่เซิร์ฟเวอร์ เช่น abc-def.trycloudflare.com หรือ 192.168.1.10" style="width:430px">
-        <button class="go" id="btnSrvConnect">เข้าเซิร์ฟเวอร์</button>
+  <div class="win">
+    <div class="win-h"><button class="back" id="btnOnlineBack">กลับ</button><div><div class="eyebrow">Online</div><h1>เล่นออนไลน์</h1></div></div>
+    <div class="win-b">
+      <div class="online-grid">
+        <div class="card">
+          <h3><span class="step">1</span>เข้าเซิร์ฟเวอร์</h3>
+          <label class="field"><span class="flabel">ที่อยู่เซิร์ฟเวอร์</span><input type="text" id="srvInput" placeholder="เช่น abc-def.trycloudflare.com"></label>
+          <button class="btn primary" id="btnSrvConnect" style="width:100%;margin-top:10px">เข้าเซิร์ฟเวอร์</button>
+          <div id="srvStatus" class="srv">ยังไม่ได้เข้าเซิร์ฟเวอร์</div>
+          <div class="divider">หรือเป็นเจ้าของเซิร์ฟเวอร์เอง</div>
+          <button class="btn" id="btnSrvOpen">🖥 เปิดเซิร์ฟเวอร์บนเครื่องนี้</button>
+          <button class="btn danger" id="btnSrvStop" style="display:none">ปิดเซิร์ฟเวอร์</button>
+          <div id="myServer" style="display:none"></div>
+        </div>
+        <div class="card rooms-card">
+          <h3><span class="step">2</span>เลือกห้อง</h3>
+          <div id="roomSect" style="display:none">
+            <div class="room-tools">
+              <button class="btn primary" id="btnCreateRoom">+ สร้างห้อง</button>
+              <div class="sp"></div>
+              <input type="text" id="codeInput" maxlength="6" placeholder="รหัสห้อง">
+              <button class="btn" id="btnJoinCode">เข้าร่วม</button>
+              <button class="btn" id="btnRefreshRooms" title="รีเฟรช">↻</button>
+            </div>
+            <div id="pwBox" style="display:none"><h3 id="pwTitle"></h3>
+              <div class="row"><input type="password" id="pwInput" maxlength="32" placeholder="รหัสผ่านห้อง" style="flex:1"><button class="btn primary" id="btnPwOk">เข้าห้อง</button><button class="btn" id="btnPwCancel">ยกเลิก</button></div></div>
+            <div class="room-head"><span>ห้อง</span><span>ผู้เล่น</span><span>บอท</span><span>รหัส</span></div>
+            <div id="roomList"></div>
+          </div>
+          <div id="roomPh"><b>ยังไม่ได้เข้าเซิร์ฟเวอร์</b>เข้าเซิร์ฟเวอร์ทางซ้ายก่อน<br>แล้วรายการห้องจะขึ้นที่นี่</div>
+        </div>
       </div>
-      <div id="srvStatus" class="srv">ยังไม่ได้เข้าเซิร์ฟเวอร์ — ใส่ที่อยู่ที่เพื่อนส่งมา หรือเปิดเซิร์ฟเวอร์เองด้านล่าง</div>
-      <div class="row" style="flex-wrap:wrap;gap:10px;align-items:center"><button class="ghost" id="btnSrvOpen">🖥 เปิดเซิร์ฟเวอร์บนเครื่องนี้</button><button class="ghost" id="btnSrvStop" style="display:none">ปิดเซิร์ฟเวอร์</button></div>
-      <div id="myServer" style="display:none"></div>
-    </div>
-    <div id="roomSect" style="display:none">
-    <div class="row" style="flex-wrap:wrap;gap:10px;align-items:center">
-      <button class="go" id="btnCreateRoom">+ สร้างห้อง</button>
-      <span style="opacity:.6">หรือ</span>
-      <input type="text" id="codeInput" maxlength="6" placeholder="รหัสห้อง เช่น K7QX2" style="width:190px;text-transform:uppercase">
-      <button class="ghost" id="btnJoinCode">เข้าร่วมด้วยรหัส</button>
-      <button class="ghost" id="btnRefreshRooms">↻ รีเฟรช</button>
-    </div>
-    <div id="pwBox" class="sect" style="display:none"><h3 id="pwTitle"></h3>
-      <div class="row" style="gap:10px"><input type="password" id="pwInput" maxlength="32" placeholder="รหัสผ่านห้อง" style="width:220px"><button class="go" id="btnPwOk">เข้าห้อง</button><button class="ghost" id="btnPwCancel">ยกเลิก</button></div></div>
-    <div class="sect"><h3>ห้องที่เปิดอยู่</h3><div id="roomList"></div></div>
-    </div>
-    <div class="row" style="justify-content:space-between;flex-wrap:wrap">
-      <button class="ghost" id="btnOnlineBack">กลับ</button>
     </div>
   </div>
 </div>
 
+<!-- ================= Lobby ================= -->
 <div class="screen" id="lobby">
-  <div class="panel">
-    <h1 class="st">ห้องเกม</h1>
-    <div id="lobbyCode" style="display:none"></div>
-    <div id="lobbyHostInfo">ให้เพื่อนเชื่อมต่อด้วย: <span id="lobbyIps"></span>
-      <div class="note">โหมด LAN: ถ้า Windows ถามเรื่อง Firewall ให้กด Allow · เพื่อนต้องอยู่เน็ตเดียวกันหรือใช้ VPN</div></div>
-    <div id="lobbyCfg" style="margin-top:10px;font-weight:700"></div>
-    <div class="sect"><h3>ผู้เล่นในห้อง</h3><div id="lobbyPlayers"></div></div>
-    <div id="lobbyStatus"></div>
-    <div class="row"><button class="go" id="btnLobbyStart">เริ่มเกม ▶</button><button class="ghost" id="btnLobbyLeave">ออกจากห้อง</button></div>
+  <div class="win">
+    <div class="win-h"><div><div class="eyebrow">Lobby</div><h1>ห้องเกม</h1></div><div class="sp"></div><span id="lobbyStatus"></span></div>
+    <div class="win-b">
+      <div id="lobbyCode" style="display:none"></div>
+      <div id="lobbyHostInfo"><span id="lobbyIps"></span></div>
+      <div class="lobby-grid">
+        <div class="sect"><h3>ผู้เล่นในห้อง</h3><div id="lobbyPlayers"></div></div>
+        <div class="card"><h3>ตั้งค่าแมตช์</h3><div id="lobbyCfg"></div><div id="lobbyHostCtl"></div></div>
+      </div>
+    </div>
+    <div class="win-f"><button class="btn" id="btnLobbyLeave">ออกจากห้อง</button><div class="sp"></div><span class="muted" id="lobbyWait" style="font-size:14px"></span><button class="btn primary lg" id="btnLobbyStart">เริ่มเกม</button></div>
   </div>
 </div>
 
+<!-- ================= Settings ================= -->
 <div class="screen" id="settings">
-  <div class="panel" style="width:min(760px,94vw)">
-    <h1 class="st">ตั้งค่า</h1>
-    <div id="setRows"></div>
-    <div class="note">Sensitivity ใช้สูตรเดียวกับเกม Source (0.022°/count) และอ่านเมาส์แบบ Raw Input — ใส่ค่าเดียวกับที่ใช้ในเกมจริงได้เลย · FOV คิดแบบ 4:3 เหมือน Apex</div>
-    <button class="ghost" id="btnSetBack">กลับ</button>
+  <div class="win">
+    <div class="win-h"><button class="back" id="btnSetBack">กลับ</button><div><div class="eyebrow">Settings</div><h1>ตั้งค่า</h1></div></div>
+    <div class="win-b"><div id="setRows"></div>
+      <div class="note">Sensitivity ใช้สูตรเดียวกับเกม Source (0.022°/count) และอ่านเมาส์แบบ Raw Input ใส่ค่าเดียวกับเกมที่เล่นอยู่ได้เลย · FOV คิดแบบ 4:3 · การตั้งค่าบันทึกอัตโนมัติ</div>
+    </div>
   </div>
 </div>
 
+<!-- ================= Controls ================= -->
 <div class="screen" id="controls">
-  <div class="panel">
-    <h1 class="st">ปุ่มควบคุม</h1>
-    <table>
-      <tr><td>WASD</td><td>เดิน</td></tr>
-      <tr><td>Shift</td><td>กดครั้งเดียว = วิ่ง (ปล่อย W / เล็ง / ยิง = เลิกวิ่ง)</td></tr>
-      <tr><td>สีของ</td><td>ปืนกับกระสุนสีเดียวกัน: <b style="color:#e0a040">ส้ม Light</b> · <b style="color:#40c0a0">เขียว Heavy</b> · <b style="color:#ff5a3a">แดง Shotgun</b> · <b style="color:#6a7cff">น้ำเงิน Sniper</b></td></tr>
-      <tr><td>Space</td><td>กระโดด (กระโดดใส่กำแพงแล้วกด W ค้าง = ปีน)</td></tr>
-      <tr><td>Ctrl / C</td><td>ย่อ · ขณะวิ่งกด = สไลด์ · สไลด์แล้วกระโดด = เก็บความเร็ว</td></tr>
-      <tr><td>คลิกซ้าย / ขวา</td><td>ยิง / เล็ง (ADS)</td></tr>
-      <tr><td>R</td><td>รีโหลด</td></tr>
-      <tr><td>1 / 2</td><td>ปืนช่อง 1 / ปืนช่อง 2</td></tr>
-      <tr><td>3</td><td>หมัด (30 dmg)</td></tr>
-      <tr><td>4</td><td>Heal อัตโนมัติ (เลือกชิลด์/ยาที่เหมาะให้)</td></tr>
-      <tr><td>Tab / I</td><td>เปิดกระเป๋า ดูปืน กระสุน ยา เกราะ (คลิกยาเพื่อใช้ / ทิ้งปืน)</td></tr>
-      <tr><td>Scroll</td><td>สลับอาวุธ</td></tr>
-      <tr><td>Q</td><td>สกิล Tactical</td></tr>
-      <tr><td>Z</td><td>Ultimate</td></tr>
-      <tr><td>E</td><td>เก็บของบนพื้น/จากกล่อง (ปืนเต็มสองช่องจะสลับกับปืนที่ถืออยู่) · ตอนล้มกดค้าง 5 วิ = ชุบตัวเอง</td></tr>
-      <tr><td>วงบีบ</td><td>มี 6 รอบ แต่ละรอบรอ → บีบ วงสีแดงคือขอบปัจจุบัน วงขาวประในแผนที่ (มุมซ้ายบน) คือวงถัดไป อยู่นอกวงจะโดนดาเมจเลือดตรง (ไม่ผ่านชิลด์) ยิ่งรอบหลังยิ่งแรง · เกิดใหม่จะลงในวงเสมอ</td></tr>
-      <tr><td>Evo Armor</td><td>เริ่มเกราะขาว 2 ขีด → ทำดาเมจ 150 อัปเป็นฟ้า 3 ขีด → อีก 300 อัปเป็นม่วง 4 ขีด (อัปแล้วชิลด์เต็มทันที) · เติมชิลด์ด้วย Cell/Battery ที่เก็บจากพื้น</td></tr>
-      <tr><td>Esc</td><td>หยุดเกม</td></tr>
-      <tr><td>F11</td><td>สลับเต็มจอ</td></tr>
-    </table>
-    <div class="note">กติกา: ทุกคนมี 3 ชีวิต · ล้มแล้วชุบตัวเองได้ 1 ครั้งต่อชีวิต · ถ้าโดนซ้ำตอนล้ม/ระหว่างชุบตัว จะกลายเป็นกล่องแล้วเกิดใหม่โดยกระโดดร่มลงมา · บอทก็ใช้กติกาเดียวกัน · คนสุดท้ายที่เหลือชนะ</div>
-    <button class="ghost" id="btnCtrlBack">กลับ</button>
+  <div class="win">
+    <div class="win-h"><button class="back" id="btnCtrlBack">กลับ</button><div><div class="eyebrow">How to play</div><h1>วิธีเล่น</h1></div></div>
+    <div class="win-b">
+      <div class="keys">
+        <div class="krow"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>เดิน</span></div>
+        <div class="krow"><span><kbd>Shift</kbd></span><span>แตะครั้งเดียวเพื่อวิ่ง (ปล่อย W / เล็ง / ยิง = เลิกวิ่ง)</span></div>
+        <div class="krow"><span><kbd>Space</kbd></span><span>กระโดด · กระโดดใส่กำแพงแล้วกด W ค้าง = ปีน</span></div>
+        <div class="krow"><span><kbd>Ctrl</kbd> <kbd>C</kbd></span><span>ย่อ · กดตอนวิ่ง = สไลด์</span></div>
+        <div class="krow"><span><kbd>LMB</kbd> <kbd>RMB</kbd></span><span>ยิง / เล็ง</span></div>
+        <div class="krow"><span><kbd>R</kbd></span><span>รีโหลด</span></div>
+        <div class="krow"><span><kbd>1</kbd> <kbd>2</kbd></span><span>ปืนช่อง 1 / ช่อง 2 · Scroll = สลับ</span></div>
+        <div class="krow"><span><kbd>3</kbd></span><span>หมัด (30 ดาเมจ)</span></div>
+        <div class="krow"><span><kbd>4</kbd></span><span>ฮีลอัตโนมัติ (เลือกยา/ชิลด์ที่เหมาะให้)</span></div>
+        <div class="krow"><span><kbd>Tab</kbd> <kbd>I</kbd></span><span>เปิดกระเป๋า</span></div>
+        <div class="krow"><span><kbd>Q</kbd> <kbd>Z</kbd></span><span>สกิล Tactical / Ultimate</span></div>
+        <div class="krow"><span><kbd>E</kbd></span><span>เก็บของ · ตอนล้มกดค้าง 5 วิ = ชุบตัวเอง</span></div>
+        <div class="krow"><span><kbd>Esc</kbd></span><span>หยุดเกม / เมนู</span></div>
+        <div class="krow"><span><kbd>F11</kbd></span><span>สลับเต็มจอ</span></div>
+        <div class="krow wide"><span>สีของ</span><span>ปืนกับกระสุนสีเดียวกัน: <b style="color:#e0a040">ส้ม Light</b> · <b style="color:#40c0a0">เขียว Heavy</b> · <b style="color:#ff5a3a">แดง Shotgun</b> · <b style="color:#6a7cff">น้ำเงิน Sniper</b></span></div>
+      </div>
+      <div class="rules">
+        <div class="card"><b>3 ชีวิต</b>ล้มแล้วชุบตัวเองได้ 1 ครั้งต่อชีวิต ถ้าโดนซ้ำตอนล้มจะกลายเป็นกล่อง แล้วกระโดดร่มเกิดใหม่ คนสุดท้ายที่เหลือชนะ</div>
+        <div class="card"><b>วงบีบ 6 รอบ</b>วงแดงคือขอบตอนนี้ วงขาวประในแผนที่คือวงถัดไป อยู่นอกวงโดนดาเมจเลือดตรง (ไม่ผ่านชิลด์) เกิดใหม่จะลงในวงเสมอ</div>
+        <div class="card"><b>Evo Armor</b>เริ่มขาว 2 ขีด → ทำดาเมจ 150 เป็นฟ้า 3 ขีด → อีก 300 เป็นม่วง 4 ขีด อัปแล้วชิลด์เต็ม · เติมด้วย Cell / Battery</div>
+      </div>
+    </div>
   </div>
 </div>
 
+<!-- ================= Pause ================= -->
 <div class="screen" id="pause">
-  <h1 class="logo" style="font-size:48px">PAUSED</h1>
-  <div class="sub">เกมออนไลน์จะไม่หยุดเวลาระหว่างเปิดเมนูนี้</div>
-  <button class="mbtn" id="btnResume">เล่นต่อ</button>
-  <button class="mbtn" id="btnPauseSettings">ตั้งค่า</button>
-  <button class="mbtn" id="btnPauseQuit">ออกไปเมนูหลัก</button>
+  <div class="win">
+    <div class="win-h"><div><div class="eyebrow">Paused</div><h1>หยุดเกม</h1></div></div>
+    <div class="win-b">
+      <button class="btn primary" id="btnResume">เล่นต่อ</button>
+      <button class="btn" id="btnPauseSettings">ตั้งค่า</button>
+      <button class="btn danger" id="btnPauseQuit">ออกจากแมตช์</button>
+      <div class="note" style="text-align:center">เกมออนไลน์ไม่หยุดเวลาระหว่างเปิดเมนูนี้</div>
+    </div>
+  </div>
 </div>
 
+<!-- ================= Results ================= -->
 <div class="screen" id="over">
-  <h1 id="overTitle">จบเกม</h1>
-  <div class="sub" id="overSub"></div>
-  <div id="overStats"></div>
-  <div class="row"><button class="go" id="btnAgain">เล่นอีกครั้ง</button><button class="ghost" id="btnOverMenu">เมนูหลัก</button></div>
+  <div class="win">
+    <div class="win-b">
+      <div class="eyebrow" id="overEyebrow">Match complete</div>
+      <h1 id="overTitle">จบเกม</h1>
+      <div id="overSub"></div>
+      <div id="overStats"></div>
+    </div>
+    <div class="win-f"><button class="btn" id="btnOverMenu">เมนูหลัก</button><div class="sp"></div><span id="overCount"></span><button class="btn primary lg" id="btnAgain">เล่นอีกครั้ง</button></div>
+  </div>
 </div>
 
 <script>

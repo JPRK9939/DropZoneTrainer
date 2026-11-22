@@ -39,6 +39,7 @@ function createRelay(port, log = () => { }) {
     res.writeHead(200, { ...headers, 'Content-Type': 'text/plain; charset=utf-8' }); res.end('DropZone Trainer server OK');
   });
   const wss = new WebSocketServer({ server, perMessageDeflate: false, maxPayload: 1 << 20 });
+  wss.on('error', () => { }); // listen errors (e.g. port in use) are reported through the promise below, not thrown
 
   wss.on('connection', (ws, req) => {
     const path = (req.url || '/').split('?')[0];

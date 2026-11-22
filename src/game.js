@@ -613,24 +613,63 @@ function quitToMenu() {
   showScreen('mainMenu');
 }
 
-function endMatch(win, winnerName) {
-  if (!match || match.over) return;
+const REMATCH_SECS = 12;
+// personal end (out of lives) or final result. final = the whole match is decided.
+function endMatch(win, winnerName, final = mode === 'solo') {
+  if (!match) return;
+  if (match.over) { if (final) finalizeMatch(win, winnerName); return; }
   match.over = true;
   state = 'over';
   if (document.pointerLockElement) document.exitPointerLock();
   const acc = match.shots ? (match.hits / match.shots * 100) : 0;
   const hs = match.hits ? (match.heads / match.hits * 100) : 0;
   const place = win ? 1 : (P.placement || aliveCount() + 1);
-  $('overTitle').textContent = win ? '🏆 CHAMPION!' : 'จบเกม';
-  $('overTitle').className = win ? 'win' : '';
+  match.place = place;
+  $('overTitle').textContent = win ? 'CHAMPION' : 'ELIMINATED';
+  $('overTitle').className = win ? 'champ' : '';
+  $('overEyebrow').textContent = win ? 'Last one standing' : 'Match result';
   $('overSub').textContent = win ? 'คุณคือผู้รอดชีวิตคนสุดท้าย' : (winnerName ? `ผู้ชนะ: ${winnerName}` : `อันดับ #${place}`);
   $('overStats').innerHTML = [
     ['อันดับ', '#' + place], ['Kills', match.kills], ['Knocks', match.knocks], ['Damage', Math.round(match.dmg)],
     ['Accuracy', acc.toFixed(1) + '%'], ['Headshot', hs.toFixed(1) + '%'], ['เวลารอด', fmtTime(match.time)], ['Legend', P.legend.name],
   ].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
-  $('btnAgain').style.display = mode === 'solo' ? '' : 'none';
+  setOverButtons();
   showScreen('over');
+  if (final) finalizeMatch(win, winnerName);
+  else if (mode !== 'solo') { $('overSub').textContent = 'แมตช์ยังไม่จบ — รอดูผลได้ แล้วจะกลับห้องพร้อมเพื่อนอัตโนมัติ'; $('overCount').textContent = ''; }
 }
+function finalizeMatch(win, winnerName) {
+  if (!match || match.final) return;
+  match.final = true;
+  if (win) { $('overTitle').textContent = 'CHAMPION'; $('overTitle').className = 'champ'; $('overEyebrow').textContent = 'Last one standing'; }
+  $('overSub').textContent = win ? 'คุณคือผู้รอดชีวิตคนสุดท้าย' : (winnerName ? 'ผู้ชนะแมตช์นี้: ' + winnerName : 'แมตช์จบแล้ว');
+  if (mode !== 'solo') match.backAt = performance.now() + REMATCH_SECS * 1000;
+  setOverButtons();
+}
+function setOverButtons() {
+  const online = mode !== 'solo';
+  $('btnAgain').style.display = !online || (match && match.final) ? '' : 'none';
+  $('btnAgain').textContent = online ? (mode === 'host' ? 'กลับห้องเลย (ทุกคน)' : 'กลับห้องเลย') : 'เล่นอีกครั้ง';
+  $('btnOverMenu').textContent = online ? 'ออกจากห้อง' : 'เมนูหลัก';
+}
+// everyone returns to the same room after an online match (no need to create a new room)
+function returnToLobby() {
+  if (mode === 'solo') return;
+  clearMatch();
+  match = null; state = 'menu';
+  $('hud').style.display = 'none';
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (mode === 'host') { if (net) net.send({ t: 'relobby' }); broadcastLobby(); }
+  showLobby();
+  setLobbyStatus(mode === 'host' ? 'กลับมาที่ห้องแล้ว — กดเริ่มเกมเพื่อเล่นอีกรอบ' : 'กลับมาที่ห้องแล้ว — รอโฮสต์เริ่มรอบใหม่');
+}
+setInterval(() => {
+  if (state !== 'over' || !match || !match.backAt) return;
+  const left = Math.max(0, Math.ceil((match.backAt - performance.now()) / 1000));
+  $('overCount').textContent = 'กลับเข้าห้องอัตโนมัติใน ' + left + ' วิ';
+  // the host brings everyone back; clients follow the host's 'relobby' (or go back themselves a bit later)
+  if (left <= 0 && (mode === 'host' || performance.now() > match.backAt + 4000)) returnToLobby();
+}, 250);
 function fmtTime(s) { s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
 
 // =====================================================================
@@ -1134,7 +1173,7 @@ function killLocal(by) {
   if (by && by[0] === 'h') credit(by, 'kill');
   if (P.lives <= 0) {
     P.placement = aliveCount() + 1;
-    setTimeout(() => { if (match && !match.over) endMatch(false); }, 2500);
+    setTimeout(() => { if (match && !match.over) endMatch(false, null, mode === 'solo'); }, 2500);
   }
 }
 
@@ -1943,7 +1982,7 @@ function onNet(m) {
       break;
     // ---------- client receives ----------
     case 'lobby':
-      lobby.players = m.players; renderLobby(m.cfg); setLobbyStatus('เชื่อมต่อแล้ว — รอโฮสต์เริ่มเกม');
+      lobby.players = m.players; renderLobby(m.cfg); setLobbyStatus('เชื่อมต่อแล้ว');
       break;
     case 'reject':
       if (mode === 'host' && m.msg === 'retry') { if (net) net.close(); net = null; hostOnline(); break; }
@@ -1961,7 +2000,10 @@ function onNet(m) {
       if (mode === 'client' && match) { if (m.ah) lastBotHP.set(m.by, m.ah); damageLocal(m.amt, new V3(m.fx, m.fy, m.fz), m.by, m.w, !!m.hd); }
       break;
     case 'end':
-      if (match && !match.over) endMatch(m.winner === myId, m.name);
+      if (match) endMatch(m.winner === myId, m.name, true);
+      break;
+    case 'relobby':
+      if (mode === 'client' && (match || state !== 'menu')) returnToLobby();
       break;
     case 'closed':
       if (mode === 'client') { toast('โฮสต์ปิดห้องแล้ว', 3, 'bad'); setLobbyStatus('โฮสต์ปิดห้องแล้ว'); }
@@ -2039,7 +2081,7 @@ function netTick(dt) {
   }
 }
 function checkWin() {
-  if (mode === 'client' || !match || match.over) return;
+  if (mode === 'client' || !match || match.final) return;
   if (match.time < 5) return;
   const alive = allCombatants().filter((c) => c.state !== 'out');
   if (alive.length <= 1) {
@@ -2047,7 +2089,7 @@ function checkWin() {
     const wid = w ? (w.kind === 'bot' ? -1 : w.id) : -1;
     const wname = w ? w.name : '';
     if (mode === 'host' && net) net.send({ t: 'end', winner: wid, name: wname });
-    endMatch(w === P, wname);
+    endMatch(w === P, wname, true);
   }
 }
 
@@ -2549,14 +2591,19 @@ function buildSetup(kind) {
   $('roomOpts').style.display = kind === 'solo' || kind === 'host' || kind === 'lanhost' ? '' : 'none';
   $('hostOpts').style.display = kind === 'host' ? '' : 'none';
   $('joinOpts').style.display = kind === 'join' ? '' : 'none';
-  $('btnGo').textContent = kind === 'solo' ? 'เริ่มเกม ▶' : kind === 'host' || kind === 'lanhost' ? 'เปิดห้อง ▶' : 'เข้าร่วม ▶';
+  $('btnGo').textContent = kind === 'solo' ? 'เริ่มเกม' : kind === 'host' ? 'สร้างห้อง' : 'เข้าร่วมห้อง';
+  $('setupStep').textContent = kind === 'solo' ? 'Solo · Prepare' : kind === 'host' ? 'Online · Create room' : 'Online · Join room';
+  $('diffStep').textContent = kind === 'host' ? '3' : '2';
+  $('setupHint').textContent = kind === 'solo' ? 'สู้กับบอท ' + (loadout.total - 1) + ' ตัว · ระดับ ' + DIFFS[loadout.diff].name
+    : kind === 'host' ? 'สร้างห้องแล้วจะได้รหัสห้องไว้ส่งให้เพื่อน · ปรับระดับบอทในห้องได้อีก'
+    : 'เลือกตัวละคร แล้วกดเข้าร่วมห้อง';
   $('roomName').value = settings.roomName || ''; $('roomName').placeholder = 'ห้องของ ' + settings.name; $('roomPw').value = settings.roomPw || '';
   // legends
   $('legendGrid').innerHTML = LEGENDS.map((l) => `<div class="lcard ${l.id === loadout.legend ? 'sel' : ''}" data-id="${l.id}" style="--c:${l.color}"><div class="lic">${l.icon}</div><div class="ln">${l.name}</div><div class="lr">${l.role}</div></div>`).join('');
   for (const el of document.querySelectorAll('.lcard')) el.onclick = () => { loadout.legend = el.dataset.id; sfx.init(); sfx.click(); buildSetup(setupMode); };
   const L = legendOf(loadout.legend);
   $('legendInfo').innerHTML = `<h2 style="color:${L.color}">${L.name} <small>${L.role}</small></h2><p class="lore">${L.lore}</p>
-    <div class="ab"><span class="tag">Passive</span><b>${L.passive.name}</b><p>${L.passive.desc}</p></div>
+    <div class="ab"><span class="tag">P</span><b>${L.passive.name}</b><p>${L.passive.desc}</p></div>
     <div class="ab"><span class="tag q">Q</span><b>${L.tac.name}</b> <em>CD ${L.tac.cd}s</em><p>${L.tac.desc}</p></div>
     <div class="ab"><span class="tag z">Z</span><b>${L.ult.name}</b> <em>${L.ult.charge}s</em><p>${L.ult.desc}</p></div>`;
   const opts = Object.values(WEAPONS).map((w) => `<option value="${w.id}">${w.name} — ${w.cls}</option>`).join('');
@@ -2565,7 +2612,7 @@ function buildSetup(kind) {
   $('w1Sel').onchange = () => { loadout.w1 = $('w1Sel').value; saveLoadout(); wStats(); };
   $('w2Sel').onchange = () => { loadout.w2 = $('w2Sel').value; saveLoadout(); wStats(); };
   wStats();
-  $('diffBtns').innerHTML = Object.entries(DIFFS).map(([k, d], i) => `<button class="dbtn ${k === loadout.diff ? 'sel' : ''}" data-k="${k}"><b>${i + 1}. ${d.name}</b><small>${d.desc}</small></button>`).join('');
+  $('diffBtns').innerHTML = Object.entries(DIFFS).map(([k, d], i) => `<button class="dbtn ${k === loadout.diff ? 'sel' : ''}" data-k="${k}"><b>${d.name}</b><small>${d.desc}</small></button>`).join('');
   for (const el of document.querySelectorAll('.dbtn')) el.onclick = () => { loadout.diff = el.dataset.k; saveLoadout(); buildSetup(setupMode); };
   $('totalRange').value = loadout.total; $('totalVal').textContent = loadout.total;
   $('totalRange').oninput = () => { loadout.total = +$('totalRange').value; $('totalVal').textContent = loadout.total; saveLoadout(); };
@@ -2580,39 +2627,63 @@ function showLobby() {
   $('lobbyHostInfo').style.display = mode === 'host' && !lobby.online ? '' : 'none';
   const showCode = lobby.online && lobby.code;
   $('lobbyCode').style.display = showCode ? '' : 'none';
-  if (showCode) $('lobbyCode').innerHTML = '<div style="opacity:.7">รหัสห้อง' + (mode === 'host' && lobby.pw ? ' · 🔒 มีรหัสผ่าน' : '') + '</div><span class="code">' + lobby.code + '</span><button class="ghost" id="btnCopyCode">คัดลอก</button>';
+  if (showCode) $('lobbyCode').innerHTML = '<div><div class="lbl">รหัสห้อง' + (mode === 'host' && lobby.pw ? ' · 🔒 มีรหัสผ่าน' : '') + '</div><div class="code">' + lobby.code + '</div></div><div class="sp"></div>' +
+    '<div class="muted" style="font-size:13px;max-width:330px;line-height:1.5">' + (mode === 'host' ? 'เพื่อนกด เล่นออนไลน์ → เข้าเซิร์ฟเวอร์เดียวกัน → เลือกห้องนี้ หรือใส่รหัส' : 'อยู่ในห้องนี้แล้ว — หลังจบแมตช์ทุกคนจะกลับมาที่ห้องนี้อัตโนมัติ') + '</div>' +
+    '<button class="btn sm" id="btnCopyCode">คัดลอก</button>';
   if (showCode) $('btnCopyCode').onclick = () => { require('electron').clipboard.writeText(lobby.code); toast('คัดลอกรหัสห้องแล้ว', 1.2); $('btnCopyCode').textContent = 'คัดลอกแล้ว ✓'; };
   $('btnLobbyStart').style.display = mode === 'host' ? '' : 'none';
+  $('lobbyWait').textContent = mode === 'host' ? '' : 'รอโฮสต์เริ่มเกม...';
   if (mode === 'host') {
     $('lobbyIps').innerHTML = (lobby.ips.length ? lobby.ips : ['(ไม่พบ IP)']).map((ip) => `<code>${ip}:${lobby.port}</code>`).join(' ');
-    if (lobby.online) { if (lobby.code) setLobbyStatus('ห้องเปิดแล้ว — เพื่อนกด "เล่นออนไลน์" แล้วเลือกห้องนี้จากรายการ หรือใส่รหัส ' + lobby.code + (lobby.pw ? ' (และรหัสผ่าน)' : '')); }
+    if (lobby.online) { if (lobby.code) setLobbyStatus('ห้องเปิดอยู่ · รอเพื่อนเข้า'); }
     else setLobbyStatus('ห้อง LAN เปิดแล้ว — ให้เพื่อนเลือก "เข้าห้องด้วย IP" แล้วใส่ IP ด้านบน');
     renderLobby({ diff: loadout.diff, total: loadout.total });
   } else renderLobby(null);
   showScreen('lobby');
 }
 function renderLobby(cfg) {
-  $('lobbyPlayers').innerHTML = lobby.players.map((p) => { const L = legendOf(p.legend); return `<div class="lp"><span style="color:${L.color}">${L.icon} ${L.name}</span> <b>${escapeHtml(p.name)}</b>${p.id === 0 ? ' <em>HOST</em>' : ''}${p.id === myId ? ' <em>(คุณ)</em>' : ''}</div>`; }).join('') || '<div class="lp">—</div>';
-  if (cfg) $('lobbyCfg').textContent = `ความโหดบอท: ${DIFFS[cfg.diff].name} · ผู้เล่นรวม ${cfg.total} คน (คน ${lobby.players.length} + บอท ${Math.max(0, cfg.total - lobby.players.length)})`;
+  const cards = lobby.players.map((p) => { const L = legendOf(p.legend); return `<div class="lp" style="--c:${L.color}"><span class="lic" style="color:${L.color}">${L.icon}</span><div class="nm"><b>${escapeHtml(p.name)}</b><small>${L.name} · ${L.role}</small></div>${p.id === 0 ? '<em>HOST</em>' : ''}${p.id === myId ? '<em class="you">คุณ</em>' : ''}</div>`; });
+  for (let i = cards.length; i < Math.max(4, cards.length + (cards.length % 2)); i++) cards.push('<div class="lp empty">ว่าง</div>');
+  $('lobbyPlayers').innerHTML = cards.join('');
+  if (cfg) {
+    lobby.cfg = cfg;
+    const nb = Math.max(0, cfg.total - lobby.players.length);
+    $('lobbyCfg').innerHTML = '<span class="k">ความโหดบอท</span> <b>' + DIFFS[cfg.diff].name + '</b><br><span class="k">ผู้เล่นรวม</span> <b>' + cfg.total + ' คน</b><br><span class="k">คน / บอท</span> <b>' + lobby.players.length + ' / ' + nb + '</b>';
+  }
+  // the host can change the match settings between rounds
+  const ctl = $('lobbyHostCtl');
+  if (mode === 'host') {
+    if (!ctl.dataset.built) {
+      ctl.dataset.built = '1';
+      ctl.innerHTML = '<div class="divider">ปรับได้ (โฮสต์)</div><label class="field"><span class="flabel">ความโหดบอท</span><select id="lobbyDiff">' + Object.entries(DIFFS).map(([k, d]) => '<option value="' + k + '">' + d.name + '</option>').join('') + '</select></label>' +
+        '<label class="field" style="margin-top:10px"><span class="flabel">ผู้เล่นรวม</span><div class="range-row"><input type="range" id="lobbyTotal" min="2" max="60" step="1"><span class="range-val" id="lobbyTotalVal"></span></div></label>';
+      $('lobbyDiff').onchange = () => { loadout.diff = $('lobbyDiff').value; saveLoadout(); broadcastLobby(); };
+      $('lobbyTotal').oninput = () => { loadout.total = +$('lobbyTotal').value; $('lobbyTotalVal').textContent = loadout.total; saveLoadout(); broadcastLobby(); };
+    }
+    $('lobbyDiff').value = loadout.diff; $('lobbyTotal').value = loadout.total; $('lobbyTotalVal').textContent = loadout.total;
+    ctl.style.display = '';
+  } else { ctl.style.display = 'none'; ctl.innerHTML = ''; delete ctl.dataset.built; }
 }
 function setLobbyStatus(t) { $('lobbyStatus').textContent = t; }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 function buildSettings(ret) {
   settingsReturn = ret;
-  const rows = [
-    ['sens', 'Mouse Sensitivity (เท่ากับค่าใน Apex)', 0.1, 10, 0.05],
-    ['adsMult', 'ADS Sensitivity Multiplier', 0.2, 2, 0.05],
-    ['fov', 'FOV (แบบ Apex 70-110)', 70, 110, 1],
-    ['volume', 'Volume', 0, 1, 0.05],
-  ];
-  $('setRows').innerHTML = rows.map(([k, label, mn, mx, st]) => `<label class="srow"><span>${label}</span><input type="range" min="${mn}" max="${mx}" step="${st}" value="${settings[k]}" data-k="${k}"><input type="number" min="${mn}" max="${mx}" step="${st}" value="${settings[k]}" data-k="${k}" class="num"></label>`).join('') +
-    `<label class="srow"><span>เงา (Shadows)</span><select id="shSel">${[['high', 'สูง (ทุกเฟรม)'], ['normal', 'ปกติ (แนะนำ, FPS สูงกว่า)'], ['off', 'ปิด (FPS สูงสุด)']].map(([v, t]) => `<option value="${v}" ${settings.shadows === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` +
-    `<label class="srow"><span>FPS Cap</span><select id="fpsSel">${[0, 60, 120, 144, 165, 240].map((v) => `<option value="${v}" ${+settings.fpsCap === v ? 'selected' : ''}>${v === 0 ? 'ไม่จำกัด' : v}</option>`).join('')}</select></label>
+  const rng = ([k, label, mn, mx, st, sub]) => `<label class="srow"><span>${label}${sub ? '<small>' + sub + '</small>' : ''}</span><input type="range" min="${mn}" max="${mx}" step="${st}" value="${settings[k]}" data-k="${k}"><input type="number" min="${mn}" max="${mx}" step="${st}" value="${settings[k]}" data-k="${k}" class="num"></label>`;
+  const grp = (t) => '</div><div class="sgroup"><h3>' + t + '</h3>';
+  $('setRows').innerHTML = '<div class="sgroup"><h3>เมาส์</h3>' +
+    rng(['sens', 'Sensitivity', 0.1, 10, 0.05, 'ใส่ค่าเดียวกับในเกมจริงได้']) +
+    rng(['adsMult', 'ADS Multiplier', 0.2, 2, 0.05, 'ความไวตอนเล็ง']) +
+    grp('ภาพ') +
+    rng(['fov', 'FOV', 70, 110, 1, 'มุมมอง 70–110']) +
+    `<label class="srow"><span>เงา<small>ปกติ = แนะนำ, ปิด = FPS สูงสุด</small></span><select id="shSel">${[['high', 'สูง (ทุกเฟรม)'], ['normal', 'ปกติ (แนะนำ, FPS สูงกว่า)'], ['off', 'ปิด (FPS สูงสุด)']].map(([v, t]) => `<option value="${v}" ${settings.shadows === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` +
+    `<label class="srow"><span>จำกัด FPS</span><select id="fpsSel">${[0, 60, 120, 144, 165, 240].map((v) => `<option value="${v}" ${+settings.fpsCap === v ? 'selected' : ''}>${v === 0 ? 'ไม่จำกัด' : v}</option>`).join('')}</select></label>
     <label class="srow"><span>แสดง FPS</span><input type="checkbox" id="fpsChk" ${settings.showFps ? 'checked' : ''}></label>
-    <label class="srow"><span>Auto Sprint</span><input type="checkbox" id="asChk" ${settings.autoSprint ? 'checked' : ''}></label>
-    <label class="srow"><span>สี Crosshair</span><input type="color" id="xhCol" value="${settings.xhair}"></label>
-    <label class="srow"><span>Port ห้อง</span><input type="number" id="portIn" value="${settings.port}" min="1024" max="65535" class="num"></label>`;
+    <label class="srow"><span>สีเป้าเล็ง</span><input type="color" id="xhCol" value="${settings.xhair}"></label>` +
+    grp('เสียง') + rng(['volume', 'ความดัง', 0, 1, 0.05]) +
+    grp('การเล่น') +
+    `<label class="srow"><span>วิ่งอัตโนมัติ<small>วิ่งตลอดโดยไม่ต้องกด Shift</small></span><input type="checkbox" id="asChk" ${settings.autoSprint ? 'checked' : ''}></label>
+    <label class="srow"><span>พอร์ตเซิร์ฟเวอร์<small>ใช้ตอนเปิดเซิร์ฟเวอร์บนเครื่องนี้ (ค่าเริ่มต้น 7777)</small></span><span></span><input type="number" id="portIn" value="${settings.port}" min="1024" max="65535" class="num"></label></div>`;
   for (const el of document.querySelectorAll('#setRows input[data-k]')) el.oninput = () => {
     const k = el.dataset.k; settings[k] = +el.value;
     for (const o of document.querySelectorAll(`#setRows input[data-k="${k}"]`)) if (o !== el) o.value = el.value;
@@ -2763,8 +2834,8 @@ $('btnLobbyLeave').onclick = () => { const wasOnline = lobby.online; quitToMenu(
 $('btnResume').onclick = () => resumeGame();
 $('btnPauseSettings').onclick = () => buildSettings('pause');
 $('btnPauseQuit').onclick = () => quitToMenu();
-$('btnAgain').onclick = () => { mode = 'solo'; startMatch({ diff: loadout.diff, total: loadout.total }); };
-$('btnOverMenu').onclick = () => quitToMenu();
+$('btnAgain').onclick = () => { if (mode === 'solo') startMatch({ diff: loadout.diff, total: loadout.total }); else returnToLobby(); };
+$('btnOverMenu').onclick = () => { const online = mode !== 'solo'; quitToMenu(); if (online) openOnline(); };
 $('bag').addEventListener('mousedown', (e) => {
   if (!P) return;
   const d = e.target.closest('[data-drop]'); if (d) { dropWeapon(+d.dataset.drop); renderBag(); return; }
@@ -2777,8 +2848,58 @@ setInterval(() => { const e = $('clickLock'); if (e) e.style.display = (state ==
 // ---- automated self-test (DZT_TEST=1)
 if (process.env.DZT_TEST) {
   window.onerror = (m, s, l, c, e) => console.error('ERR', m, l, c, e && e.stack);
+  // rematch flow: match ends -> everyone back in the same room -> host starts round 2
+  if (process.env.DZT_REMATCH) {
+    const where = () => 'state=' + state + ' screen=' + (['lobby', 'over', 'online', 'mainMenu'].find((id) => $(id).style.display === 'flex') || 'game') + ' match=' + !!match + ' players=' + lobby.players.length + ' code=' + lobby.code + ' net=' + !!net;
+    if (process.env.DZT_NET === 'host') {
+      setTimeout(() => { console.log('RM host force end; ' + where()); net.send({ t: 'end', winner: myId, name: P.name }); endMatch(true, P.name, true); console.log('RM host after end; ' + where() + ' btnAgain=' + $('btnAgain').textContent); }, 14000);
+      setTimeout(() => console.log('RM host +13s; ' + where() + ' status=' + $('lobbyStatus').textContent), 27500);
+      setTimeout(() => { $('btnLobbyStart').onclick(); }, 29000);
+      setTimeout(() => console.log('RM host round2; ' + where() + ' humans=' + humans.size), 31500);
+    } else {
+      setTimeout(() => console.log('RM client before end; ' + where()), 13500);
+      setTimeout(() => console.log('RM client after end; ' + where() + ' sub=' + $('overSub').textContent + ' count=' + $('overCount').textContent), 16000);
+      setTimeout(() => console.log('RM client +13s; ' + where() + ' status=' + $('lobbyStatus').textContent), 27800);
+      setTimeout(() => console.log('RM client round2; ' + where() + ' humans=' + humans.size), 31800);
+    }
+  }
+  // UI screenshots with sample data: DZT_UI=main|setup|online|lobby|settings|controls|over|pause
+  if (process.env.DZT_UI) {
+    const ui = process.env.DZT_UI;
+    settings.name = 'PRK'; $('nameInput').value = 'PRK';
+    if (ui === 'setup') buildSetup('host');
+    if (ui === 'online') {
+      openOnline();
+      setTimeout(() => {
+        srv.addr = 'faq-painting-ate-acids.trycloudflare.com'; srv.http = 'x'; srv.ok = true;
+        roomsCache = [
+          { code: 'K7QX2', name: 'ห้องซ้อมเย็นนี้', host: 'PRK', ver: GAME_VER, diff: 'hard', total: 60, players: 3, started: false, locked: true },
+          { code: 'M9KF7', name: 'มาตีบอท Insane', host: 'Bank', ver: GAME_VER, diff: 'insane', total: 40, players: 2, started: false, locked: false },
+          { code: 'R6U9U', name: 'Chill ranked', host: 'Mild', ver: GAME_VER, diff: 'normal', total: 60, players: 5, started: true, locked: false },
+        ];
+        const st = $('srvStatus'); st.className = 'srv ok'; st.textContent = 'อยู่ในเซิร์ฟเวอร์ ' + srv.addr + ' · ping ~42 ms · 3 ห้อง';
+        $('roomSect').style.display = ''; renderRooms();
+        onServerStatus({ running: true, port: 7777, ips: ['172.20.10.2'], publicUrl: 'https://faq-painting-ate-acids.trycloudflare.com', tunnel: 'ready' });
+      }, 300);
+    }
+    if (ui === 'lobby') {
+      mode = 'host'; lobby.online = true; lobby.code = 'K7QX2'; lobby.pw = 'x'; myId = 0;
+      lobby.players = [{ id: 0, name: 'PRK', legend: 'vex' }, { id: 1, name: 'Bank', legend: 'pulse' }, { id: 2, name: 'Mild', legend: 'mend' }];
+      showLobby(); setLobbyStatus('ห้องเปิดอยู่ · รอเพื่อนเข้า');
+    }
+    if (ui === 'settings') buildSettings('mainMenu');
+    if (ui === 'controls') showScreen('controls');
+    if (ui === 'pause') showScreen('pause');
+    if (ui === 'over') {
+      mode = 'host'; match = { final: true, backAt: performance.now() + 9000 };
+      $('overEyebrow').textContent = 'Last one standing'; $('overTitle').textContent = 'CHAMPION'; $('overTitle').className = 'champ'; $('overSub').textContent = 'คุณคือผู้รอดชีวิตคนสุดท้าย';
+      $('overStats').innerHTML = [['อันดับ', '#1'], ['Kills', 7], ['Knocks', 9], ['Damage', 1843], ['Accuracy', '31.4%'], ['Headshot', '18.2%'], ['เวลารอด', '7:12'], ['Legend', 'VEX']].map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+      setOverButtons(); state = 'over'; showScreen('over');
+    }
+    return;
+  }
   if (process.env.DZT_SRVUI) { settings.name = 'PRK'; openOnline(); setTimeout(() => $('btnSrvOpen').onclick(), 800); setTimeout(() => console.log('SRVUI ver=' + GAME_VER + ' running=' + myServer.running + ' tunnel=' + myServer.tunnel + ' url=' + myServer.publicUrl + ' srvOk=' + srv.ok), 15000); return; }
-  if (process.env.DZT_NET === 'host') { if (process.env.DZT_SERVER || process.env.DZT_OWNSRV) { settings.name = 'HostTest'; settings.roomName = 'Test Room'; settings.roomPw = process.env.DZT_PW || ''; if (process.env.DZT_OWNSRV) { openOnline(); $('btnSrvOpen').onclick().then(() => setTimeout(() => hostOnline(), 800)); } else { connectServer(process.env.DZT_SERVER); setTimeout(() => hostOnline(), 800); } } setTimeout(() => { console.log('TEST lobby code=' + lobby.code + ' status=' + $('lobbyStatus').textContent); $('btnLobbyStart').onclick(); }, +(process.env.DZT_START || 5000)); }
+  if (process.env.DZT_NET === 'host') { if (process.env.DZT_SERVER || process.env.DZT_OWNSRV) { settings.name = 'HostTest'; settings.roomName = 'Test Room'; if (process.env.DZT_PORT) settings.port = +process.env.DZT_PORT; settings.roomPw = process.env.DZT_PW || ''; if (process.env.DZT_OWNSRV) { openOnline(); $('btnSrvOpen').onclick().then(() => setTimeout(() => hostOnline(), 800)); } else { connectServer(process.env.DZT_SERVER); setTimeout(() => hostOnline(), 800); } } setTimeout(() => { console.log('TEST lobby code=' + lobby.code + ' status=' + $('lobbyStatus').textContent); $('btnLobbyStart').onclick(); }, +(process.env.DZT_START || 5000)); }
   else if (process.env.DZT_NET === 'client') {
     settings.name = 'Friend';
     if (process.env.DZT_SERVER) {
