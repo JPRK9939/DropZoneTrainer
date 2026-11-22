@@ -375,6 +375,8 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
 .nw-opt i { width: 26px; height: 26px; border-radius: 50%; box-shadow: 0 0 12px currentColor; }
 .nw-opt b { font-size: 14px; } .nw-opt span { font: 700 18px var(--mono); color: var(--accent); }
 .nw-opt.sel { background: rgba(41,230,255,0.2); border-color: var(--accent); }
+.nw-opt em { font-style: normal; font-size: 11px; color: var(--muted); }
+#nadeWheel.four .nw-opt { height: 104px; }
 .nw-opt.empty { opacity: .4; } .nw-opt.empty span { color: var(--danger); }
 .nw-center { position: absolute; left: -60px; top: -32px; width: 120px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
 .nw-center small { font-size: 11px; color: var(--muted); } .nw-center b { font-size: 14px; color: var(--accent); }
@@ -456,7 +458,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
     <div id="wclass"></div>
     <div><span id="ammo">0</span> <span id="ammoMax"></span></div>
     <div id="inv"></div>
-    <div class="hint"><kbd>G</kbd> ระเบิด (ค้าง = เลือก) · <kbd>4</kbd> ฮีล · <kbd>C</kbd> ดูปืน · <kbd>Tab</kbd> กระเป๋า</div>
+    <div class="hint"><kbd>G</kbd> ระเบิด · <kbd>4</kbd> ฮีล (ค้าง = เลือก) · <kbd>C</kbd> ดูปืน · <kbd>Tab</kbd> กระเป๋า</div>
   </div>
   <div id="speed"></div>
   <div id="clickLock">คลิกที่จอเพื่อควบคุม</div>
@@ -605,7 +607,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
         <div class="krow"><span><kbd>R</kbd></span><span>รีโหลด</span></div>
         <div class="krow"><span><kbd>1</kbd> <kbd>2</kbd></span><span>ปืนช่อง 1 / ช่อง 2 · Scroll = สลับ</span></div>
         <div class="krow"><span><kbd>3</kbd></span><span>หมัด (30 ดาเมจ)</span></div>
-        <div class="krow"><span><kbd>4</kbd></span><span>ฮีลอัตโนมัติ (เลือกยา/ชิลด์ที่เหมาะให้)</span></div>
+        <div class="krow"><span><kbd>4</kbd></span><span>แตะ = ฮีลอัตโนมัติ · กดค้าง = วงล้อเลือกยา/ชิลด์ (ชี้เมาส์ แล้วปล่อย 4)</span></div>
         <div class="krow"><span><kbd>Tab</kbd> <kbd>I</kbd></span><span>เปิดกระเป๋า</span></div>
         <div class="krow"><span><kbd>Q</kbd> <kbd>Z</kbd></span><span>สกิล Tactical / Ultimate</span></div>
         <div class="krow"><span><kbd>E</kbd></span><span>เก็บของ · ตอนล้มกดค้าง 5 วิ = ชุบตัวเอง</span></div>

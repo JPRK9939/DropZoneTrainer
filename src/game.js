@@ -733,7 +733,7 @@ function updatePlayer(dt) {
   if (wheel.open) {
     wheel.vx += mouse.dx; wheel.vy += mouse.dy; mouse.dx = mouse.dy = 0;
     const L = Math.hypot(wheel.vx, wheel.vy);
-    if (L > 18) { wheel.sel = wheel.vx < 0 ? wheel.opts[0] : wheel.opts[1]; if (L > 120) { wheel.vx *= 120 / L; wheel.vy *= 120 / L; } renderWheel(); }
+    if (L > 18) { wheel.sel = wheelPick(); if (L > 120) { wheel.vx *= 120 / L; wheel.vy *= 120 / L; } renderWheel(); }
   }
   const k = 0.022 * settings.sens * DEG * lerp(1, sensScale * settings.adsMult, P.ads);
   P.yaw -= mouse.dx * k; P.pitch -= mouse.dy * k;
@@ -764,7 +764,6 @@ function updatePlayer(dt) {
   if (P.state === 'alive') {
     if (pressed.KeyQ) useTac();
     if (pressed.KeyZ) useUlt();
-    if (pressed.Digit4) smartHeal();
     if (pressed.KeyE) tryPickup();
   }
   updateMovement(dt);
@@ -772,6 +771,7 @@ function updatePlayer(dt) {
   if (P.nadeCd > 0) P.nadeCd -= dt;
   if (P.throwT > 0) P.throwT -= dt;
   nadeInput(dt);
+  healInput();
   if (P.state === 'alive') { updateWeapon(dt); updateHeal(dt); }
   else { P.ads = approach(P.ads, 0, dt * 6); }
   if (P.pos.y < -30) { const s = randomSpawn(); P.pos.copy(s); P.vel.set(0, 0, 0); }
@@ -1402,6 +1402,12 @@ function punch() {
   sfx.punch();
   if (best) { match.shots++; playerHit(best, 30, false, 1, chestOf(best, new V3())); }
 }
+function smartHealPick() {
+  const shMiss = P.shieldMax - P.shield, hpMiss = 100 - P.hp;
+  if (shMiss > 0 && (P.inv.cell > 0 || P.inv.battery > 0)) return ((shMiss > 50 && P.inv.battery > 0) || P.inv.cell <= 0) ? 'battery' : 'cell';
+  if (hpMiss > 0 && (P.inv.syringe > 0 || P.inv.medkit > 0)) return ((hpMiss > 50 && P.inv.medkit > 0) || P.inv.syringe <= 0) ? 'medkit' : 'syringe';
+  return null;
+}
 function smartHeal() {
   const shMiss = P.shieldMax - P.shield, hpMiss = 100 - P.hp;
   let id = null;
@@ -1783,7 +1789,14 @@ function updateNades(dt) {
   }
   updateSmokes(dt);
 }
-const wheel = { open: false, vx: 0, vy: 0, sel: null, opts: ['frag', 'smoke'] };
+// selection wheel shared by grenades (hold G) and heals (hold 4)
+// opts: [{ k, name, color, n, a (deg, screen space: 0 = right, 90 = down) }]
+const wheel = { open: false, type: '', vx: 0, vy: 0, sel: null, opts: [] };
+function wheelOpts(type) {
+  if (type === 'nade') return [['frag', 180], ['smoke', 0]].map(([k, a]) => ({ k, a, name: NADES[k].name, color: NADES[k].color, n: P.nades[k] }));
+  // heals: health on the left/top, shields on the right/bottom
+  return [['syringe', 180], ['medkit', 270], ['cell', 0], ['battery', 90]].map(([k, a]) => ({ k, a, name: ITEMS[k].name, color: ITEMS[k].color, n: P.inv[k], sub: ITEMS[k].hp ? '+' + ITEMS[k].hp + ' HP' : '+' + ITEMS[k].sh + ' ชิลด์' }));
+}
 function equipNade(kind) {
   if (!kind || P.nades[kind] <= 0) {
     const any = Object.keys(NADES).find((k) => P.nades[k] > 0);
@@ -1794,25 +1807,50 @@ function equipNade(kind) {
   P.heal = null; P.inspectT = 0; P.ads = 0; sfx.click();
 }
 function unequipNade() { P.nadeEquip = null; P.nadeAim = false; if (act.aimLine) act.aimLine.visible = act.marker.visible = false; }
-function openWheel() {
-  wheel.open = true; wheel.vx = wheel.vy = 0; wheel.sel = P.nadeEquip || P.lastNade || 'frag';
+function openWheel(type) {
+  wheel.open = true; wheel.type = type; wheel.vx = wheel.vy = 0;
+  wheel.opts = wheelOpts(type);
+  // preselect: last grenade / the item smart heal would pick
+  wheel.sel = type === 'nade' ? (P.nadeEquip || P.lastNade || 'frag') : (smartHealPick() || null);
   const el = $('nadeWheel');
-  el.innerHTML = wheel.opts.map((k, i) => '<div class="nw-opt' + (P.nades[k] ? '' : ' empty') + '" data-k="' + k + '" style="--a:' + (i === 0 ? 180 : 0) + 'deg"><i style="background:' + NADES[k].color + '"></i><b>' + NADES[k].name + '</b><span>× ' + P.nades[k] + '</span></div>').join('') + '<div class="nw-center"><small>ชี้เมาส์เพื่อเลือก</small><b id="nwSel"></b><small>ปล่อย G = ถือ</small></div>';
+  el.className = type === 'heal' ? 'four' : '';
+  el.innerHTML = wheel.opts.map((o) => '<div class="nw-opt' + (o.n ? '' : ' empty') + '" data-k="' + o.k + '" style="--a:' + o.a + 'deg"><i style="background:' + o.color + '"></i><b>' + o.name + '</b>' + (o.sub ? '<em>' + o.sub + '</em>' : '') + '<span>× ' + o.n + '</span></div>').join('') +
+    '<div class="nw-center"><small>ชี้เมาส์เพื่อเลือก</small><b id="nwSel"></b><small>' + (type === 'nade' ? 'ปล่อย G = ถือ' : 'ปล่อย 4 = ใช้') + '</small></div>';
   el.style.display = 'block';
   renderWheel();
 }
+function closeWheel() { wheel.open = false; $('nadeWheel').style.display = 'none'; }
 function renderWheel() {
   for (const o of document.querySelectorAll('.nw-opt')) o.classList.toggle('sel', o.dataset.k === wheel.sel);
-  const e = $('nwSel'); if (e) e.textContent = wheel.sel ? NADES[wheel.sel].name : '';
+  const o = wheel.opts.find((x) => x.k === wheel.sel);
+  const e = $('nwSel'); if (e) e.textContent = o ? o.name : '—';
+}
+// pick the option whose direction is closest to where the mouse moved
+function wheelPick() {
+  const ang = Math.atan2(wheel.vy, wheel.vx) * 180 / Math.PI;
+  let best = null, bd = 999;
+  for (const o of wheel.opts) { let d = Math.abs(((ang - o.a) % 360 + 540) % 360 - 180); if (d < bd) { bd = d; best = o.k; } }
+  return best;
+}
+// tap 4 = smart heal, hold 4 = heal wheel
+function healInput() {
+  if (P.state !== 'alive') { if (wheel.open && wheel.type === 'heal') closeWheel(); P.hDownT = 0; return; }
+  if (pressed.Digit4 && !(wheel.open && wheel.type === 'nade')) P.hDownT = now;
+  if (keys.Digit4 && P.hDownT && !wheel.open && now - P.hDownT > 0.18) openWheel('heal');
+  if (!keys.Digit4 && P.hDownT) {
+    if (wheel.open && wheel.type === 'heal') { closeWheel(); if (wheel.sel) startHeal(wheel.sel); }
+    else smartHeal();
+    P.hDownT = 0;
+  }
 }
 function nadeInput(dt) {
   if (!act.hR) initActRig();
-  if (P.state !== 'alive') { if (wheel.open) { wheel.open = false; $('nadeWheel').style.display = 'none'; } if (P.nadeEquip) unequipNade(); P.gDownT = 0; return; }
-  if (pressed.KeyG) P.gDownT = now;
-  if (keys.KeyG && P.gDownT && !wheel.open && now - P.gDownT > 0.18) openWheel();
+  if (P.state !== 'alive') { if (wheel.open && wheel.type === 'nade') closeWheel(); if (P.nadeEquip) unequipNade(); P.gDownT = 0; return; }
+  if (pressed.KeyG && !(wheel.open && wheel.type === 'heal')) P.gDownT = now;
+  if (keys.KeyG && P.gDownT && !wheel.open && now - P.gDownT > 0.18) openWheel('nade');
   if (!keys.KeyG && P.gDownT) {
     const tap = !wheel.open;
-    if (wheel.open) { wheel.open = false; $('nadeWheel').style.display = 'none'; if (wheel.sel) equipNade(wheel.sel); }
+    if (wheel.open && wheel.type === 'nade') { closeWheel(); if (wheel.sel) equipNade(wheel.sel); }
     else if (tap) { if (P.nadeEquip) unequipNade(); else equipNade(P.lastNade); }
     P.gDownT = 0;
   }
@@ -3628,6 +3666,16 @@ if (process.env.DZT_TEST) {
           P.pitch = -0.32; document.getElementById('hud').style.opacity = 0;
         }
         if (sc === 'aim') setTimeout(() => { equipNade('frag'); setTimeout(() => { mouse.l = true; }, 300); }, 200);
+        if (sc === 'healwheel') setTimeout(() => { pressed.Digit4 = true; keys.Digit4 = true; setTimeout(() => { mouse.dy = -60; }, 400); }, 200);
+        if (sc === 'healflow') {
+          P.shieldMax = 50; P.shield = 10;
+          setTimeout(() => { pressed.Digit4 = true; keys.Digit4 = true; }, 200);
+          setTimeout(() => { keys.Digit4 = false; }, 260);
+          setTimeout(() => { console.log('HF tap 4 -> heal=' + (P.heal && P.heal.id) + ' (smart pick, shield missing)'); P.heal = null; pressed.Digit4 = true; keys.Digit4 = true; }, 600);
+          setTimeout(() => { mouse.dy = -60; }, 1000);
+          setTimeout(() => { console.log('HF hold 4 -> wheel=' + wheel.open + ' type=' + wheel.type + ' sel=' + wheel.sel + ' opts=' + wheel.opts.map((o) => o.k + ':' + o.n).join(',')); keys.Digit4 = false; }, 1300);
+          setTimeout(() => { console.log('HF release 4 -> heal=' + (P.heal && P.heal.id) + ' wheel=' + wheel.open); }, 1450);
+        }
         if (sc === 'wheel') setTimeout(() => { pressed.KeyG = true; keys.KeyG = true; setTimeout(() => { mouse.dx = 60; }, 400); }, 200);
         if (sc.startsWith('heal-')) setTimeout(() => { startHeal(sc.slice(5)); }, 100);
         if (sc === 'flow') {
