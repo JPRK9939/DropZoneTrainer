@@ -67,10 +67,10 @@ scene.add(camera);
 
 scene.add(new THREE.HemisphereLight(0xd8a080, 0x6a4a3a, 2.3));
 const sun = new THREE.DirectionalLight(0xffb070, 3.0);
-sun.position.set(110, 75, -70);
+sun.position.set(220, 150, -140); // same direction as before, further out for the 400 m map
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-const sc = sun.shadow.camera; sc.left = -140; sc.right = 140; sc.top = 140; sc.bottom = -140; sc.near = 10; sc.far = 400;
+sun.shadow.mapSize.set(3072, 3072);
+const sc = sun.shadow.camera; sc.left = -215; sc.right = 215; sc.top = 215; sc.bottom = -215; sc.near = 10; sc.far = 520;
 sun.shadow.bias = -0.0008;
 function applyShadows() { const on = settings.shadows !== 'off'; if (sun.castShadow !== on) { sun.castShadow = on; scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; }); } shadowT = 0; }
 scene.add(sun);
@@ -1479,7 +1479,7 @@ function generateFloorLoot(seed) {
   clearFloorItems();
   const R = World.mulberry32(seed);
   const spots = world.lootSpots.slice();
-  for (let i = 0; i < 160; i++) { const s = world.spawns[Math.floor(R() * world.spawns.length)]; spots.push([s.x, 0.02, s.z]); }
+  for (let i = 0; i < 300; i++) { const s = world.spawns[Math.floor(R() * world.spawns.length)]; spots.push([s.x, 0.02, s.z]); }
   const guns = ['vanguard', 'vanguard', 'hornet', 'hornet', 'breaker', 'breaker', 'ranger', 'titan', 'pike', 'pike', 'kestrel'];
   const ammoKeys = Object.keys(AMMO);
   let id = 1;
@@ -2623,14 +2623,15 @@ function checkWin() {
 // =====================================================================
 // each round: wait (s), shrink (s), radius at end, damage/sec outside
 const RING_ROUNDS = [
-  { wait: 60, shrink: 40, r: 110, dmg: 2 },
-  { wait: 45, shrink: 35, r: 70, dmg: 3 },
-  { wait: 35, shrink: 30, r: 42, dmg: 5 },
-  { wait: 30, shrink: 25, r: 22, dmg: 8 },
-  { wait: 25, shrink: 20, r: 9, dmg: 12 },
-  { wait: 20, shrink: 20, r: 0, dmg: 20 },
+  // bigger 400 m map: wider first circles, a bit more time to rotate
+  { wait: 75, shrink: 50, r: 180, dmg: 2 },
+  { wait: 55, shrink: 42, r: 115, dmg: 3 },
+  { wait: 42, shrink: 34, r: 68, dmg: 5 },
+  { wait: 32, shrink: 26, r: 36, dmg: 8 },
+  { wait: 25, shrink: 20, r: 14, dmg: 12 },
+  { wait: 20, shrink: 18, r: 0, dmg: 20 },
 ];
-const RING_START_R = 175;
+const RING_START_R = 292; // covers the whole 400 m map
 const ring = { stages: [], cx: 0, cz: 0, r: RING_START_R, nx: 0, nz: 0, nr: RING_START_R, idx: 0, phase: 'wait', left: 0, dmg: 0, tickT: 0, outside: false };
 const ringMat = new THREE.MeshBasicMaterial({ color: 0xff3d5a, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false, fog: false });
 const ringMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 500, 96, 1, true), ringMat);
@@ -2651,7 +2652,7 @@ function initRing(seed) {
     const lim = world.half - Math.max(nr, 8);
     let nx = cx, nz = cz;
     for (let k = 0; k < 20; k++) {
-      const a = R() * Math.PI * 2, d = Math.sqrt(R()) * Math.max(0, Math.min(cr, 120) - nr);
+      const a = R() * Math.PI * 2, d = Math.sqrt(R()) * Math.max(0, Math.min(cr, world.half) - nr);
       const tx = cx + Math.cos(a) * d, tz = cz + Math.sin(a) * d;
       if (Math.abs(tx) <= lim && Math.abs(tz) <= lim) { nx = tx; nz = tz; break; }
     }
@@ -3703,6 +3704,12 @@ if (process.env.DZT_TEST) {
           P.pitch = -0.32; document.getElementById('hud').style.opacity = 0;
         }
         if (sc === 'aim') setTimeout(() => { equipNade('frag'); setTimeout(() => { mouse.l = true; }, 300); }, 200);
+        if (sc === 'zone') {
+          const [x, z, yaw, pitch, y] = process.env.DZT_AT.split(',').map(Number);
+          P.pos.set(x, y || world.groundY(x, z, 200) + 0.02, z); P.vel.set(0, 0, 0); P.yaw = yaw; P.pitch = pitch; P.onGround = true;
+          for (const b of bots) b.pos.set(0, -300, 0);
+          document.getElementById('hud').style.opacity = 0.35;
+        }
         if (sc.startsWith('skill-')) {
           const [, lg, key] = sc.split('-');
           P.legend = legendOf(lg); P.tacCd = 0; P.ult = 100; P.pitch = lg === 'blitz' && key === 'z' ? -0.3 : -0.05;

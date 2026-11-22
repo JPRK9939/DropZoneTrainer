@@ -121,7 +121,8 @@ function build(world) {
   const pick = (arr) => arr[Math.floor(R() * arr.length)];
   const scene = world.scene;
   const TX = makeTextures(R);
-  const B = world.half;
+  const B = world.half;            // original city size (120); the map grows to WB after the city is built
+  const WB = 200;
 
   // textured materials (box UVs are in metres/2, so texture.repeat sets the real tile size)
   const tmats = new Map();
@@ -164,8 +165,8 @@ function build(world) {
   const halos = []; // [x,y,z,color,size]
 
   // ---------------- ground, roads, boundary ----------------
-  world.addBox(0, -1, 0, B * 2 + 60, 1, B * 2 + 60, 0x8d8a86, { material: tmat(0x8d8a86, 'asphalt'), cast: false });
-  for (const [x, z, w, d] of [[0, -B - 1, 2 * B + 4, 2], [0, B + 1, 2 * B + 4, 2], [-B - 1, 0, 2, 2 * B + 2], [B + 1, 0, 2, 2 * B + 2]]) world.addBox(x, 0, z, w, 30, d, 0, { material: invisible, cast: false });
+  world.addBox(0, -1, 0, WB * 2 + 60, 1, WB * 2 + 60, 0x8d8a86, { material: tmat(0x8d8a86, 'asphalt'), cast: false });
+  for (const [x, z, w, d] of [[0, -WB - 1, 2 * WB + 4, 2], [0, WB + 1, 2 * WB + 4, 2], [-WB - 1, 0, 2, 2 * WB + 2], [WB + 1, 0, 2, 2 * WB + 2]]) world.addBox(x, 0, z, w, 30, d, 0, { material: invisible, cast: false });
   // avenues: dashed centre lines + sidewalks with curbs
   for (let t = -B + 4; t < B - 4; t += 6) { decor(GEO.box, M.line, 0, 0.012, t, 0, 0, 0, 0.18, 0.01, 2.6); decor(GEO.box, M.line, t, 0.012, 0, 0, 0, 0, 2.6, 0.01, 0.18); }
   for (const s of [-1, 1]) for (const [a0, a1] of [[-B + 2, -24], [24, B - 2]]) {
@@ -343,6 +344,11 @@ function build(world) {
     halos.push([m.position.x, m.position.y, m.position.z + side * 0.3, null, big ? 7 : 5, col]);
   });
 
+  // ---------------- outer zones (map grows to WB) ----------------
+  world.half = WB;
+  const extraFires = [], extraSmoke = [];
+  const zoneFx = require('./zones').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, mech, car, signTex, scene, signs, TX, invisible, fires: extraFires, smokes: extraSmoke });
+
   // re-skin every box still using the old checker texture: containers/towers = metal, the rest = concrete
   const checker = world.tex(), metalCols = new Set([...contC, 0x6d7682]);
   for (const b of world.boxes) if (b.mesh && b.mesh.material.map === checker) { const c = b.mesh.material.color.getHex(); b.mesh.material = tmat(c === 0x6d7682 ? 0x7a6a60 : c, metalCols.has(c) ? 'metal' : 'conc'); }
@@ -372,6 +378,7 @@ function build(world) {
   // ---------------- fire, smoke, embers, ash ----------------
   const fireSpots = [];
   wrecks.forEach(([x, z]) => fireSpots.push([x + 1.5, 0.3, z + 1.5]));
+  fireSpots.push(...extraFires);
   for (let i = 0; i < 6; i++) { const x = rand(-B + 10, B - 10), z = rand(-B + 10, B - 10); if (!world.overlap(x - 0.5, 0.05, z - 0.5, x + 0.5, 1.2, z + 0.5)) { box(x, 0, z, 0.8, 1.0, 0.8, 0x5a3a2a, 'metal'); fireSpots.push([x, 1.0, z]); } }
   const fireLights = [];
   fireSpots.slice(0, 3).forEach(([x, y, z]) => { const L = new THREE.PointLight(0xff7a2a, 25, 18, 1.8); L.position.set(x, y + 1.5, z); scene.add(L); fireLights.push(L); });
@@ -379,7 +386,7 @@ function build(world) {
   for (let i = 0; i < fireSpots.length * PF; i++) fireSeed.push([R(), R(), R()]);
   const fireGeo = new THREE.BufferGeometry(); fireGeo.setAttribute('position', new THREE.BufferAttribute(firePts, 3));
   const fire = new THREE.Points(fireGeo, new THREE.PointsMaterial({ color: 0xff8a30, size: 1.3, map: dot, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); fire.frustumCulled = false; scene.add(fire);
-  const smokeSrc = fireSpots.concat([[-100, 46, -6], [-20, 52, -104], [18, 42, 104]]);
+  const smokeSrc = fireSpots.concat([[-100, 46, -6], [-20, 52, -104], [18, 42, 104]], extraSmoke);
   const PS = 26, smokePts = new Float32Array(smokeSrc.length * PS * 3), smokeSeed = [];
   for (let i = 0; i < smokeSrc.length * PS; i++) smokeSeed.push([R(), R(), R()]);
   const smokeGeo = new THREE.BufferGeometry(); smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePts, 3));
@@ -390,8 +397,8 @@ function build(world) {
   const ash = new THREE.Points(ashGeo, new THREE.PointsMaterial({ color: 0xd8a080, size: 0.12, transparent: true, opacity: 0.7, depthWrite: false })); ash.frustumCulled = false; scene.add(ash);
 
   // ---------------- spawn points ----------------
-  const L = B - 8;
-  for (let i = 0; i < 3000 && world.spawns.length < 260; i++) {
+  const L = world.half - 8;
+  for (let i = 0; i < 6000 && world.spawns.length < 440; i++) {
     const x = (R() * 2 - 1) * L, z = (R() * 2 - 1) * L;
     if (world.isFree(x - 0.6, 0.02, z - 0.6, 1.2, 2.2) && world.isFree(x, 0.02, z, 0.9, 2.2)) world.spawns.push(new V3(x, 0.02, z));
   }
@@ -401,6 +408,7 @@ function build(world) {
   return {
     update(dt, cam) {
       T += dt;
+      zoneFx.update(T);
       const F = fireGeo.attributes.position;
       for (let s = 0; s < fireSpots.length; s++) {
         const [x, y, z] = fireSpots[s];
