@@ -678,9 +678,13 @@ function createBot(id, look) {
   return b;
 }
 function botSkydive(b, first) {
+  // same drop as the player: start 190-230 m up, glide toward a chosen landing spot
   const s = randomSpawn(first ? 0 : 30, P ? P.pos : null);
-  b.pos.set(s.x, first ? rand(110, 220) : rand(120, 170), s.z);
-  b.vel.set(0, 0, 0);
+  const a = Math.random() * Math.PI * 2, off = rand(15, 70), lim = world.half - 12;
+  b.skyTarget = new V3(s.x, 0, s.z);
+  b.pos.set(clamp(s.x + Math.cos(a) * off, -lim, lim), 190 + rand(0, 40), clamp(s.z + Math.sin(a) * off, -lim, lim));
+  b.skyDive = Math.random() < 0.8 ? rand(0.55, 1) : rand(0.2, 0.5);    // how hard this bot dives (look-down amount)
+  b.vel.set(0, -10, 0);
   b.state = 'sky';
   b.hp = 100; resetEvo(b); b.lootT = -1; b.knockHP = 100; b.selfRevUsed = false; b.revT = 0;
   b.target = null; b.canSee = false; b.seenT = 0;
@@ -2483,7 +2487,20 @@ function updateBot(b, dt) {
   if (b.state === 'out') return;
   if (b.state === 'dead') { b.respawnT -= dt; if (b.respawnT <= 0) botSkydive(b, false); return; }
   if (b.state === 'sky') {
-    b.vel.set(0, -38, 0);
+    // identical rules to the player holding W: dive speed from the look-down amount, max 52 m/s,
+    // 35 m/s^2 acceleration, braking to 14 m/s below 25 m, glide speed 24 -> 10 m/s the harder you dive
+    const dive = b.skyDive != null ? b.skyDive : 0.7;
+    const gy = world.groundY(b.pos.x, b.pos.z, b.pos.y), alt = b.pos.y - gy;
+    let vt = -lerp(18, 52, dive);
+    if (alt < 25) vt = Math.max(vt, -14);
+    b.vel.y = approach(b.vel.y, vt, 35 * dt);
+    const hMax = lerp(24, 10, dive), tg = b.skyTarget || b.pos;
+    const dx = tg.x - b.pos.x, dz = tg.z - b.pos.z, dist = Math.hypot(dx, dz);
+    const sp = Math.min(hMax, dist * 0.9);
+    b.vel.x = approach(b.vel.x, dist > 0.5 ? dx / dist * sp : 0, 14 * dt);
+    b.vel.z = approach(b.vel.z, dist > 0.5 ? dz / dist * sp : 0, 14 * dt);
+    if (Math.hypot(b.vel.x, b.vel.z) > 1) b.yaw = Math.atan2(-b.vel.x, -b.vel.z);
+    b.skyK = approach(b.skyK || 0, 1, dt * 2.2); b.skyTilt = approach(b.skyTilt || 0, 0.3 + 0.7 * dive, dt * 2);
     b.wasGround = false;
     world.moveBody(b, dt);
     if (b.onGround) { b.state = 'alive'; b.seenT = 0; b.lootT = now + rand(5, 12); b.lootDone = false; b.lootTgt = null; }
@@ -4242,6 +4259,17 @@ if (process.env.DZT_TEST) {
     setTimeout(() => { damageLocal(18, new V3(P.pos.x + 20, P.pos.y, P.pos.z)); damageLocal(12, new V3(P.pos.x - 10, P.pos.y, P.pos.z + 15)); console.log('HIT hp=' + Math.round(P.hp) + ' sh=' + Math.round(P.shield) + ' aura=' + P.hitAura.toFixed(2) + ' active=' + indPool.filter((i) => i.t > 0).length); }, 1500);
     setTimeout(() => console.log('HIT later active=' + indPool.filter((i) => i.t > 0).length + ' aura=' + (P.hitAura || 0).toFixed(2) + ' glowShown=' + indPool.filter((i) => i.glow.style.display === 'block').length), 4000);
     setTimeout(() => ipcRenderer.send('quit'), 4500);
+    return;
+  }
+  if (process.env.DZT_LANDT) {
+    const t0 = performance.now(), landed = new Map(); let pT = -1;
+    const iv = setInterval(() => {
+      if (P.state === 'sky') { keys.KeyW = true; P.pitch = -75 * DEG; }
+      const t = (performance.now() - t0) / 1000;
+      if (pT < 0 && P.state !== 'sky') pT = t;
+      for (const b of bots) if (b.state !== 'sky' && !landed.has(b)) landed.set(b, t);
+      if (t > 30) { clearInterval(iv); const ts = [...landed.values()].sort((a, b) => a - b); const q = (p) => (ts[Math.floor(p * (ts.length - 1))] || 0).toFixed(1); console.log('LANDT player=' + pT.toFixed(1) + 's bots landed=' + ts.length + ' first=' + q(0) + ' p25=' + q(0.25) + ' median=' + q(0.5) + ' p75=' + q(0.75) + ' last=' + q(1)); ipcRenderer.send('quit'); }
+    }, 20);
     return;
   }
   if (process.env.DZT_SKY) {
