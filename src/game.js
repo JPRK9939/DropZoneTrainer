@@ -745,7 +745,7 @@ function beginChampion(winnerName, final) {
   const at = P.pos.clone();
   fx.pillar(at, 0xffd24a, 40, 2.5, 1.6); fx.ring(at, 0xffd24a, 0.5, 14, 1.4); fx.sphereWave(new V3(at.x, at.y + 1, at.z), 0xfff0b0, 9, 1.2);
   for (let i = 0; i < 6; i++) setTimeout(() => { if (!match || !match.champ || !P) return; const a = Math.random() * 6.28, d = 6 + Math.random() * 8; fx.sparks(new V3(P.pos.x + Math.cos(a) * d, P.pos.y + 10 + Math.random() * 8, P.pos.z + Math.sin(a) * d), [0xffd24a, 0x5fe3ff, 0xff5ccf, 0x5dffb0][i % 4], 40, 9, 1.4, 0.3); sfx.explosion(0.25, P.pos); }, 500 + i * 650);
-  $('toast').textContent = ''; $('toast').style.opacity = 0;
+  $('toast').className = ''; toastT = 0;
   const b = $('champBanner'); b.classList.remove('small'); b.style.display = 'block';
   setTimeout(() => { if (match && match.champ && !match.over) b.classList.add('small'); }, 6500);
 }
