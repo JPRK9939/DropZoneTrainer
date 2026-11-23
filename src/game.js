@@ -35,7 +35,7 @@ function serverFromAddr(input) {
   else ws = 'wss://' + a;
   return { ws, http: ws.replace(/^ws/i, 'http') };
 }
-const DEF_SET = { sens: 1.5, adsMult: 1.0, fov: 90, volume: 0.6, music: 0.5, fpsCap: 0, shadows: 'normal', showFps: true, autoSprint: false, xhair: '#7dffb0', name: 'Player', lastIp: '', lastServer: '', port: 7777, roomName: '', roomPw: '' };
+const DEF_SET = { sens: 1.5, adsMult: 1.0, fov: 90, volume: 0.6, music: 0.5, volGun: 1, volStep: 1, volSfx: 1, volUi: 1, volAmb: 0.4, fpsCap: 0, shadows: 'normal', showFps: true, autoSprint: false, xhair: '#7dffb0', name: 'Player', lastIp: '', lastServer: '', port: 7777, roomName: '', roomPw: '' };
 const settings = Object.assign({}, DEF_SET);
 try { Object.assign(settings, JSON.parse(localStorage.getItem('dzt_settings') || '{}')); } catch (e) { }
 const saveSettings = () => { try { localStorage.setItem('dzt_settings', JSON.stringify(settings)); } catch (e) { } };
@@ -87,7 +87,7 @@ const fx = SkillFx.create(scene, world);
 world.build();
 world.mergeStatic();
 const sfx = new Sfx();
-sfx.setVolume(settings.volume); sfx.setMusicVolume(settings.music); sfx.init(); // start decoding the sound bank while the menu is up
+applyAudioSettings(); sfx.init(); // start decoding the sound bank while the menu is up
 
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
@@ -108,7 +108,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys[e.code] = true; pressed[e.code] = true;
   if ((e.code === 'Tab' || e.code === 'KeyI') && state === 'playing' && P) { if (P.bagOpen) closeBag(); else openBag(); }
-  else if (e.code === 'Escape' && P && P.bagOpen) closeBag();
+  else if (e.code === 'Escape') escapeUI(e);
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.l = mouse.r = false; });
@@ -533,6 +533,16 @@ function createPlayer() {
   P.fists.model.group.visible = true;
   Robots.setFPColors(hexOf(L.color), 0x9ff6ff);
 }
+// respawn loadout: the guns you had (full mags), one pack of every ammo type, one of every heal
+function respawnKit() {
+  const ids = P.keptGuns || [null, null];
+  for (let i = 0; i < 2; i++) if (ids[i] && WEAPONS[ids[i]]) P.weapons[i] = makeWeapon(ids[i]);
+  for (const k in AMMO) P.ammo[k] = AMMO[k].pickup;
+  for (const k in ITEMS) P.inv[k] = 1;
+  const slot = P.weapons[0] ? 0 : P.weapons[1] ? 1 : -1;
+  if (slot >= 0) { P.fists.model.group.visible = false; P.cur = slot; P.weapons[slot].model.group.visible = true; }
+  P.keptGuns = null;
+}
 function resetLife() {
   P.dmgLog = new Map();
   P.hp = 100; resetEvo(P); P.knockHP = 100; P.selfRevUsed = false; P.revT = 0;
@@ -684,8 +694,28 @@ function startMatch(cfg) {
   toast('กระโดดร่ม! ก้มหน้าเพื่อดิ่งเร็วขึ้น', 3);
 }
 
+// Esc = back / close for every window: bag, wheels, password box, settings, controls, setup, online, lobby, pause, results
+let pausedAt = -1;
+function visibleScreen() { return screens.find((id) => $(id).style.display === 'flex') || null; }
+function escapeUI(e) {
+  if (P && P.bagOpen) { closeBag(); return; }
+  if (wheel.open) { closeWheel(); return; }
+  if ($('pwBox') && $('pwBox').style.display !== 'none' && visibleScreen() === 'online') { $('pwBox').style.display = 'none'; return; }
+  const sc = visibleScreen();
+  const press = (id) => { const b = $(id); if (b && b.offsetParent !== null) b.click(); };
+  if (sc === 'settings') press('btnSetBack');
+  else if (sc === 'controls') press('btnCtrlBack');
+  else if (sc === 'setup') press('btnBack');
+  else if (sc === 'online') press('btnOnlineBack');
+  else if (sc === 'lobby') press('btnLobbyLeave');
+  else if (sc === 'over') press('btnOverMenu');
+  else if (sc === 'pause') { if (performance.now() - pausedAt > 350) { sfx.ui('back'); resumeGame(); } }
+  else return;
+  e.preventDefault();
+}
 function pauseGame() {
   if (state !== 'playing') return;
+  pausedAt = performance.now();
   state = mode === 'solo' ? 'paused' : 'paused';
   showScreen('pause');
 }
@@ -791,7 +821,7 @@ function updatePlayer(dt) {
 
   if (P.state === 'dead') {
     P.respawnT -= dt;
-    if (P.respawnT <= 0) { resetLife(); skydiveLocal(); toast('เกิดใหม่! กระโดดร่มลงสนาม', 2.5); }
+    if (P.respawnT <= 0) { resetLife(); respawnKit(); skydiveLocal(); toast('เกิดใหม่! ได้ปืนเดิมคืน + กระสุนอย่างละแพ็ค + ยาอย่างละ 1', 3); }
     setCamera(dt);
     return;
   }
@@ -1318,9 +1348,11 @@ function killLocal(by) {
   P.lives--;
   P.deathPos.copy(P.pos);
   buildDeathCard(by);
-  spawnDeathDrop(P.pos.clone(), 0xffffff, playerContents());
+  const keptGuns = P.weapons.map((w) => (w ? w.def.id : null));
+  spawnDeathDrop(P.pos.clone(), 0xffffff, playerContents().filter((e) => e[0] !== 'gun'));
   if (P.bagOpen) closeBag();
   resetLife();
+  P.keptGuns = keptGuns;
   P.state = P.lives > 0 ? 'dead' : 'out';
   P.respawnT = 4;
   P.grapple = null; P.heal = null;
@@ -3603,6 +3635,11 @@ function renderLobby(cfg) {
 function setLobbyStatus(t) { $('lobbyStatus').textContent = t; }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+function applyAudioSettings() {
+  sfx.setVolume(settings.volume); sfx.setMusicVolume(settings.music);
+  sfx.setCategory('gun', settings.volGun); sfx.setCategory('step', settings.volStep); sfx.setCategory('sfx', settings.volSfx);
+  sfx.setCategory('ui', settings.volUi); sfx.setCategory('amb', settings.volAmb);
+}
 function buildSettings(ret) {
   settingsReturn = ret;
   const rng = ([k, label, mn, mx, st, sub]) => `<label class="srow"><span>${label}${sub ? '<small>' + sub + '</small>' : ''}</span><input type="range" min="${mn}" max="${mx}" step="${st}" value="${settings[k]}" data-k="${k}"><input type="number" min="${mn}" max="${mx}" step="${st}" value="${settings[k]}" data-k="${k}" class="num"></label>`;
@@ -3616,15 +3653,20 @@ function buildSettings(ret) {
     `<label class="srow"><span>จำกัด FPS</span><select id="fpsSel">${[0, 60, 120, 144, 165, 240].map((v) => `<option value="${v}" ${+settings.fpsCap === v ? 'selected' : ''}>${v === 0 ? 'ไม่จำกัด' : v}</option>`).join('')}</select></label>
     <label class="srow"><span>แสดง FPS</span><input type="checkbox" id="fpsChk" ${settings.showFps ? 'checked' : ''}></label>
     <label class="srow"><span>สีเป้าเล็ง</span><input type="color" id="xhCol" value="${settings.xhair}"></label>` +
-    grp('เสียง') + rng(['volume', 'ความดัง', 0, 1, 0.05]) + rng(['music', 'เพลง', 0, 1, 0.05]) +
+    grp('เสียง') + rng(['volume', 'ความดังรวม', 0, 1, 0.05, 'ปรับทุกเสียงพร้อมกัน']) +
+    rng(['music', 'เพลง (BGM)', 0, 1, 0.05, 'เมนู · วงสุดท้าย · ตอนได้แชมป์']) +
+    rng(['volGun', 'เสียงปืน', 0, 1.5, 0.05, 'ปืนทุกกระบอก ทั้งของเราและศัตรู']) +
+    rng(['volStep', 'เสียงเท้า', 0, 1.5, 0.05, 'เสียงเดิน/วิ่งของทุกคน']) +
+    rng(['volSfx', 'เอฟเฟกต์', 0, 1.5, 0.05, 'สกิล · ระเบิด · ฮีล · ไอเทม · โดนยิง']) +
+    rng(['volAmb', 'บรรยากาศ', 0, 1.5, 0.05, 'ลม · เสียงประจำโซน']) +
+    rng(['volUi', 'เสียงปุ่ม / UI', 0, 1.5, 0.05]) +
     grp('การเล่น') +
     `<label class="srow"><span>วิ่งอัตโนมัติ<small>วิ่งตลอดโดยไม่ต้องกด Shift</small></span><input type="checkbox" id="asChk" ${settings.autoSprint ? 'checked' : ''}></label>
     <label class="srow"><span>พอร์ตเซิร์ฟเวอร์<small>ใช้ตอนเปิดเซิร์ฟเวอร์บนเครื่องนี้ (ค่าเริ่มต้น 7777)</small></span><span></span><input type="number" id="portIn" value="${settings.port}" min="1024" max="65535" class="num"></label></div>`;
   for (const el of document.querySelectorAll('#setRows input[data-k]')) el.oninput = () => {
     const k = el.dataset.k; settings[k] = +el.value;
     for (const o of document.querySelectorAll(`#setRows input[data-k="${k}"]`)) if (o !== el) o.value = el.value;
-    if (k === 'volume') sfx.setVolume(settings.volume);
-    if (k === 'music') sfx.setMusicVolume(settings.music);
+    if (k === 'volume' || k === 'music' || k.startsWith('vol')) applyAudioSettings();
     saveSettings();
   };
   $('fpsSel').onchange = () => { settings.fpsCap = +$('fpsSel').value; saveSettings(); };
@@ -3786,6 +3828,35 @@ setInterval(() => { const e = $('clickLock'); if (e) e.style.display = (state ==
 // ---- automated self-test (DZT_TEST=1)
 if (process.env.DZT_TEST) {
   window.onerror = (m, s, l, c, e) => console.error('ERR', m, l, c, e && e.stack);
+  if (process.env.DZT_RESP) {
+    mode = 'solo'; startMatch({ diff: 'dummy', total: 4 });
+    setTimeout(() => {
+      P.state = 'alive'; P.weapons[0] = makeWeapon('ranger'); P.weapons[1] = makeWeapon('breaker'); P.cur = 0; P.ammo.heavy = 90; P.inv.medkit = 3; P.nades.frag = 2;
+      killLocal('b0');
+      const box = lootBoxes[lootBoxes.length - 1];
+      console.log('RESP died state=' + P.state + ' kept=' + JSON.stringify(P.keptGuns) + ' boxItems=' + JSON.stringify(box && (box.items || box.loot)));
+      setTimeout(() => console.log('RESP after state=' + P.state + ' guns=' + P.weapons.map((w) => w && w.def.id + ':' + w.mag).join(',') + ' cur=' + P.cur + ' ammo=' + JSON.stringify(P.ammo) + ' inv=' + JSON.stringify(P.inv) + ' nades=' + JSON.stringify(P.nades)), 5000);
+      setTimeout(() => ipcRenderer.send('quit'), 5600);
+    }, 1200);
+    return;
+  }
+  if (process.env.DZT_SETSHOT) { setTimeout(() => { buildSettings('mainMenu'); const r = document.querySelector('#setRows input[data-k="volGun"]'); if (r) r.scrollIntoView(); }, 1500); return; }
+  if (process.env.DZT_ESC) {
+    const esc = () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }));
+    const out = [];
+    const step = (name, open) => { open(); const before = visibleScreen(); esc(); out.push(name + ':' + before + '->' + visibleScreen()); };
+    setTimeout(() => {
+      step('settings', () => buildSettings('mainMenu'));
+      step('controls', () => showScreen('controls'));
+      step('setup', () => buildSetup('solo'));
+      step('online', () => openOnline());
+      step('menu', () => showScreen('mainMenu'));
+      console.log('ESC ' + out.join(' | ') + ' cats=' + JSON.stringify(sfx.cat) + ' amb=' + (sfx.ambBus && sfx.ambBus.gain.value));
+      mode = 'solo'; startMatch({ diff: 'dummy', total: 4 });
+      setTimeout(() => { pauseGame(); setTimeout(() => { const b = visibleScreen(); esc(); console.log('ESC pause:' + b + '->' + (visibleScreen() || 'none') + ' state=' + state); openBag(); esc(); console.log('ESC bag closed=' + !P.bagOpen); buildSettings('pause'); esc(); console.log('ESC pauseSettings->' + visibleScreen()); ipcRenderer.send('quit'); }, 500); }, 1500);
+    }, 1500);
+    return;
+  }
   if (process.env.DZT_HITBOX) {
     mode = 'solo'; startMatch({ diff: 'dummy', total: 4 });
     setTimeout(() => {

@@ -72,6 +72,7 @@ class Sfx {
   constructor() {
     this.ctx = null; this.vol = 0.6; this.musicVol = 0.5; this.budget = 0; this.budgetT = 0; this.b3 = 0; this.lp = { x: 0, y: 0, z: 0 };
     this.bank = {}; this.amb = {}; this.mus = []; this.musicName = null; this.caseT = 0;
+    this.cat = { gun: 1, step: 1, sfx: 1, ui: 1, amb: 0.4 }; this._cat = null;
     this._musTimer = setInterval(() => this._musTick(0.05), 50);
   }
   init() {
@@ -101,7 +102,7 @@ class Sfx {
     this.verb = c.createConvolver(); this.verb.buffer = ir;
     const vg = c.createGain(); vg.gain.value = 0.55;
     this.verb.connect(vg).connect(this.master);
-    this.ambBus = c.createGain(); this.ambBus.connect(this.master);
+    this.ambBus = c.createGain(); this.ambBus.gain.value = this.cat.amb; this.ambBus.connect(this.master);
     this._loadBank();
   }
   // ---------------- sample bank ----------------
@@ -123,7 +124,7 @@ class Sfx {
           ws += v * v; if (++wn === W) { st = Math.max(st, Math.sqrt(ws / W)); ws = 0; wn = 0; }
         }
         if (wn > W / 4) st = Math.max(st, Math.sqrt(ws / wn));
-        const g = def.loop ? def.v * 0.12 / Math.max(1e-4, Math.sqrt(ss / Math.max(1, n)))
+        const g = def.loop ? def.v * 0.09 / Math.max(1e-4, Math.sqrt(ss / Math.max(1, n)))
           : Math.min(def.v * 0.3 / Math.max(0.005, st), 0.95 * def.v / Math.max(0.02, pk) * 1.6);
         this.bank[key] = { buf, def, g: Math.min(g, 40) };
       } catch (e) { /* keep synth fallback */ }
@@ -205,6 +206,8 @@ class Sfx {
     if (this.mus.some((m) => m.dead)) this.mus = this.mus.filter((m) => !m.dead);
   }
   setVolume(v) { this.vol = v; if (this.master) this.master.gain.value = v; }
+  // per-category levels (0..1.5): gun, step, sfx, ui, amb
+  setCategory(c, v) { this.cat[c] = v; if (c === 'amb' && this.ambBus) this.ambBus.gain.value = v; }
   // camera -> listener (call every frame)
   setListener(pos, fwd, up) {
     this.lp.x = pos.x; this.lp.y = pos.y; this.lp.z = pos.z;
@@ -227,7 +230,7 @@ class Sfx {
   // output bus: gain -> (distance lowpass -> HRTF panner) -> master, + reverb send
   _bus(pos, vol, verb = 0) {
     const c = this.ctx;
-    const g = c.createGain(); g.gain.value = vol;
+    const g = c.createGain(); g.gain.value = vol * (this.cat[this._cat || 'sfx'] ?? 1);
     let delay = 0;
     if (pos) {
       const dist = this.distTo(pos);
@@ -374,5 +377,14 @@ class Sfx {
   wheelOpen() { if (this._s('wheel_open')) return; this.click(); }
   wheelTick() { if (this._s('wheel_tick')) return; this.click(); }
   blocked(vol = 1) { if (!this._ok()) return; this._tone(this._bus(null, vol), { freq: 2200, freq2: 1600, dur: 0.05, type: 'sine', gain: 0.1 }); }
+}
+// tag every public sound method with its volume category (nested calls keep the outer tag only while they run)
+const CAT = { shot: 'gun', step: 'step', ui: 'ui', click: 'ui', wheelOpen: 'ui', wheelTick: 'ui', blocked: 'ui' };
+const SKIP = new Set(['constructor', 'init', 'setVolume', 'setCategory', 'setMusicVolume', 'setListener', 'distTo', 'has', 'ambient', 'ambientOff', 'music']);
+for (const name of Object.getOwnPropertyNames(Sfx.prototype)) {
+  if (name[0] === '_' || SKIP.has(name)) continue;
+  const orig = Sfx.prototype[name]; if (typeof orig !== 'function') continue;
+  const cat = CAT[name] || 'sfx';
+  Sfx.prototype[name] = function (...a) { const prev = this._cat; this._cat = prev && prev !== 'sfx' && cat === 'sfx' ? prev : cat; try { return orig.apply(this, a); } finally { this._cat = prev; } };
 }
 module.exports = Sfx;
