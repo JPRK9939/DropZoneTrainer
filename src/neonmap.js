@@ -166,7 +166,7 @@ function build(world) {
 
   // ---------------- ground, roads, boundary ----------------
   world.addBox(0, -1, 0, WB * 2 + 60, 1, WB * 2 + 60, 0x8d8a86, { material: tmat(0x8d8a86, 'asphalt'), cast: false });
-  for (const [x, z, w, d] of [[0, -WB - 1, 2 * WB + 4, 2], [0, WB + 1, 2 * WB + 4, 2], [-WB - 1, 0, 2, 2 * WB + 2], [WB + 1, 0, 2, 2 * WB + 2]]) world.addBox(x, 0, z, w, 30, d, 0, { material: invisible, cast: false });
+  for (const [x, z, w, d] of [[0, -WB - 1, 2 * WB + 4, 2], [0, WB + 1, 2 * WB + 4, 2], [-WB - 1, 0, 2, 2 * WB + 2], [WB + 1, 0, 2, 2 * WB + 2]]) world.addBox(x, 0, z, w, 260, d, 0, { material: invisible, cast: false });
   // avenues: dashed centre lines + sidewalks with curbs
   for (let t = -B + 4; t < B - 4; t += 6) { decor(GEO.box, M.line, 0, 0.012, t, 0, 0, 0, 0.18, 0.01, 2.6); decor(GEO.box, M.line, t, 0.012, 0, 0, 0, 0, 2.6, 0.01, 0.18); }
   for (const s of [-1, 1]) for (const [a0, a1] of [[-B + 2, -24], [24, B - 2]]) {
@@ -348,6 +348,8 @@ function build(world) {
   world.half = WB;
   const extraFires = [], extraSmoke = [];
   const zoneFx = require('./zones').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, mech, car, signTex, scene, signs, TX, invisible, fires: extraFires, smokes: extraSmoke });
+  // towering rock cliffs ring the whole arena (visual edge of the world)
+  require('./cliffs').build(scene, WB);
 
   // re-skin every box still using the old checker texture: containers/towers = metal, the rest = concrete
   const checker = world.tex(), metalCols = new Set([...contC, 0x6d7682]);

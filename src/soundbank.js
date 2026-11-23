@@ -95,14 +95,18 @@ module.exports = {
   wheel_tick: { off: 0.01, dur: 0.2, v: 0.25 },
   // ---- ambience loops (RMS normalised; volume driven every frame)
   amb_wind: { loop: 1, v: 0.5 },
-  amb_city: { loop: 1, v: 0.35 },
+  amb_city: { loop: 1, v: 0.4 },
   amb_jungle: { loop: 1, v: 0.6 },
-  amb_alien: { loop: 1, v: 0.5 },
+  amb_alien: { loop: 1, v: 0.45 },
   amb_water: { loop: 1, v: 0.55 },
   amb_hum: { loop: 1, v: 0.45 },
   amb_neon: { loop: 1, v: 0.35 },
   amb_crowd: { loop: 1, v: 0.5 },
   amb_fire: { loop: 1, v: 0.5 },
+  amb_chimes: { loop: 1, v: 0.4 },
+  amb_street: { loop: 1, v: 0.45 },
+  amb_metal: { loop: 1, v: 0.4 },
+  amb_cliff: { loop: 1, v: 0.55 },
   skydive_wind: { loop: 1, v: 0.9 },
 };
 // music (assets/music) — streamed through <audio>, looped where it makes sense

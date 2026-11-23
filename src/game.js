@@ -3374,7 +3374,13 @@ function updateAmbience(dt) {
   const hi = clamp((y - 25) / 60, 0, 1), lo = 1 - hi;
   const near = (cx, cz, r, fade = 45) => clamp(1 - (Math.hypot(x - cx, z - cz) - r) / fade, 0, 1) * lo;
   sfx.ambient('amb_wind', 0.3 + hi * 0.5);
-  sfx.ambient('amb_city', near(0, 0, 100, 60) * 0.55);
+  // every zone has its own bed: city centre = insects/distant birds, Arcology = wind chimes, market = night street,
+  // mech graveyard = creaking metal, crater = space hum, edge = cliff wind
+  sfx.ambient('amb_city', near(0, 0, 80, 40) * 0.5);
+  sfx.ambient('amb_chimes', near(0, -165, 25, 30));
+  sfx.ambient('amb_street', near(150, -150, 22, 28));
+  sfx.ambient('amb_metal', near(-150, 150, 24, 30));
+  sfx.ambient('amb_cliff', clamp(1 - (200 - Math.max(Math.abs(x), Math.abs(z))) / 35, 0, 1) * 0.9 * lo);
   sfx.ambient('amb_jungle', near(-165, 0, 35));
   sfx.ambient('amb_alien', near(165, 0, 30));
   sfx.ambient('amb_water', near(0, 172, 30, 35));

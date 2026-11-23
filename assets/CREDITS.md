@@ -10,8 +10,6 @@ Some files are trimmed (shorter loops) for size.
 | music/music_defeat.mp3 | 417465 | https://cdn.pixabay.com/audio/2025/10/08/audio_836ffccdef.mp3 |
 | sfx/amb_wind.mp3 | 135538 | https://cdn.pixabay.com/audio/2023/01/17/audio_2d687f5cec.mp3 |
 | sfx/amb_water.mp3 | 372489 | https://cdn.pixabay.com/audio/2025/07/09/audio_56227295c2.mp3 |
-| sfx/amb_city.mp3 | 166005 | https://cdn.pixabay.com/audio/2023/09/10/audio_1fb530be25.mp3 |
-| sfx/amb_alien.mp3 | 7003 | https://cdn.pixabay.com/audio/2021/08/09/audio_271da8158b.mp3 |
 | sfx/amb_hum.mp3 | 141075 | https://cdn.pixabay.com/audio/2023/03/01/audio_249af922dc.mp3 |
 | sfx/amb_fire.mp3 | 334130 | https://cdn.pixabay.com/audio/2025/04/29/audio_b0d27b76b4.mp3 |
 | sfx/skydive_wind.mp3 | 12809 | https://cdn.pixabay.com/audio/2021/12/24/audio_f392b97f60.mp3 |
@@ -95,3 +93,9 @@ Some files are trimmed (shorter loops) for size.
 | sfx/step_bastion.mp3 | 194039 | https://cdn.pixabay.com/audio/2024/03/08/audio_e88143d576.mp3 |
 | sfx/step_phase.mp3 | 31653 | https://cdn.pixabay.com/audio/2022/03/10/audio_1d766d4068.mp3 |
 | sfx/step_mend.mp3 | 268513 | https://cdn.pixabay.com/audio/2024/11/25/audio_00545bb327.mp3 |
+| sfx/amb_city.mp3 | 7028 | https://cdn.pixabay.com/audio/2021/08/09/audio_393cd24d3a.mp3 |
+| sfx/amb_chimes.mp3 | 115747 | https://cdn.pixabay.com/audio/2022/07/28/audio_24a9969ffa.mp3 |
+| sfx/amb_street.mp3 | 339223 | https://cdn.pixabay.com/audio/2025/05/09/audio_73642f1dff.mp3 |
+| sfx/amb_metal.mp3 | 28486 | https://cdn.pixabay.com/audio/2022/03/09/audio_e56c8e0382.mp3 |
+| sfx/amb_alien.mp3 | 304974 | https://cdn.pixabay.com/audio/2025/02/23/audio_b371629a97.mp3 |
+| sfx/amb_cliff.mp3 | 371074 | https://cdn.pixabay.com/audio/2025/07/07/audio_60d6b38711.mp3 |
