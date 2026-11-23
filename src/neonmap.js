@@ -353,7 +353,7 @@ function build(world) {
   const extraFires = [], extraSmoke = [];
   const zoneFx = require('./zones').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, mech, car, signTex, scene, signs, TX, invisible, fires: extraFires, smokes: extraSmoke });
   // culture districts (Neo-Kyoto, Siam Town) + extra city blocks and forest
-  require('./districts').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, signTex, scene, signs, TX, invisible });
+  require('./quarters').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, signTex, scene, signs, TX, invisible });
   // towering rock cliffs ring the whole arena (visual edge of the world)
   require('./cliffs').build(scene, WB);
 
