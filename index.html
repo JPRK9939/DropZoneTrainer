@@ -403,6 +403,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
 #champBanner .cb-eyebrow { font: 700 14px var(--mono); letter-spacing: 6px; color: #ffe39a; text-transform: uppercase; }
 #champBanner .cb-title { font-size: 96px; font-weight: 900; letter-spacing: 10px; line-height: 1; color: #ffd24a; text-shadow: 0 0 24px rgba(255,190,40,.8), 0 0 60px rgba(255,140,0,.5), 0 4px 0 #8a5a00; animation: cbGlow 1.6s ease-in-out infinite; }
 #champBanner .cb-sub { margin-top: 6px; font-size: 20px; color: #fff4d0; text-shadow: 0 2px 6px #000; }
+#champBanner #cbCount { display: inline-block; min-width: 18px; color: #ffd24a; font-size: 20px; }
 #champBanner .cb-hint { margin-top: 14px; font-size: 14px; color: #e8edf2; text-shadow: 0 2px 6px #000; }
 #champBanner.small { top: 7%; transform: translateX(-50%) scale(.42); }
 #champBanner.small .cb-sub { display: none; }
@@ -458,7 +459,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
   <div id="toast"></div>
   <div id="warn" style="display:none">⚠ มีศัตรูกำลังเล็งคุณ</div>
   <div id="drone" style="display:none">✚ Heal Drone ทำงาน</div>
-  <div id="champBanner" style="display:none"><div class="cb-eyebrow">Last one standing</div><div class="cb-title">CHAMPION</div><div class="cb-sub">คุณคือผู้รอดชีวิตคนสุดท้าย</div><div class="cb-hint"><kbd>Enter</kbd> / <kbd>Esc</kbd> ดูสรุปผล · เดิน ยิง ฮีลฉลองได้เลย</div></div>
+  <div id="champBanner" style="display:none"><div class="cb-eyebrow">Last one standing</div><div class="cb-title">CHAMPION</div><div class="cb-sub">คุณคือผู้รอดชีวิตคนสุดท้าย</div><div class="cb-hint">สรุปผลใน <b id="cbCount">4</b> วิ · <kbd>Enter</kbd> / <kbd>Esc</kbd> ดูเลย</div></div>
   <div id="sky" style="display:none"><b>กำลังกระโดดร่ม</b><span id="skyAlt"></span><br><span>W = พุ่งไปทางที่มอง (ก้มหน้า = ดิ่งเร็ว) · ไม่กด = ลอยลงช้าๆ · A/S/D บังคับทิศ</span></div>
   <div id="prompt" style="display:none"></div>
   <div id="nadeWheel" style="display:none"></div>

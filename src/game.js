@@ -735,7 +735,7 @@ const REMATCH_SECS = 12;
 // Winning does not end your control: you keep running, shooting and healing to music while a CHAMPION
 // banner shows. Bag, pickups, skills and grenades are locked. Enter or Esc opens the results.
 function beginChampion(winnerName, final) {
-  match.champ = { name: winnerName, final };
+  match.champ = { name: winnerName, final, left: 4 };   // results open by themselves after 4 s
   P.spawnProtect = now + 99999;
   if (P.bagOpen) closeBag();
   if (wheel.open) closeWheel();
@@ -747,7 +747,6 @@ function beginChampion(winnerName, final) {
   for (let i = 0; i < 6; i++) setTimeout(() => { if (!match || !match.champ || !P) return; const a = Math.random() * 6.28, d = 6 + Math.random() * 8; fx.sparks(new V3(P.pos.x + Math.cos(a) * d, P.pos.y + 10 + Math.random() * 8, P.pos.z + Math.sin(a) * d), [0xffd24a, 0x5fe3ff, 0xff5ccf, 0x5dffb0][i % 4], 40, 9, 1.4, 0.3); sfx.explosion(0.25, P.pos); }, 500 + i * 650);
   $('toast').className = ''; toastT = 0;
   const b = $('champBanner'); b.classList.remove('small'); b.style.display = 'block';
-  setTimeout(() => { if (match && match.champ && !match.over) b.classList.add('small'); }, 6500);
 }
 function showChampResults() {
   if (!match || !match.champ || match.over) return;
@@ -864,7 +863,13 @@ function updatePlayer(dt) {
     if (pressed.KeyZ) useUlt();
     if (pressed.KeyE) tryPickup();
   }
-  if (champ && (pressed.Enter || pressed.NumpadEnter)) showChampResults();
+  if (champ && !match.over) {
+    const c = match.champ, before = Math.ceil(c.left);
+    c.left -= dt;
+    const n = Math.max(0, Math.ceil(c.left));
+    if (n !== before) $('cbCount').textContent = n;
+    if (c.left <= 0 || pressed.Enter || pressed.NumpadEnter) showChampResults();
+  }
   updateMovement(dt);
   if (pressed.KeyC) startInspect();
   if (P.nadeCd > 0) P.nadeCd -= dt;
@@ -3945,9 +3950,9 @@ if (process.env.DZT_TEST) {
     setTimeout(() => {
       console.log('CHAMP champ=' + !!(match.champ) + ' over=' + match.over + ' state=' + state + ' banner=' + $('champBanner').style.display + ' music=' + sfx.musicName + ' screen=' + visibleScreen());
       const x0 = P.pos.x; keys.KeyW = true; mouse.l = true; pressed.KeyE = true; setTimeout(() => { mouse.l = false; startHeal('syringe'); }, 900);
-      setTimeout(() => { keys.KeyW = false; mouse.l = false; openBag(); console.log('CHAMP moved=' + (Math.abs(P.pos.x - x0) + Math.abs(P.pos.z - world.spawns[2].z)).toFixed(1) + ' shots=' + match.shots + ' healing=' + !!P.heal + ' bagOpen=' + !!P.bagOpen); pressed.Enter = true; }, 1500);
+      setTimeout(() => { keys.KeyW = false; mouse.l = false; openBag(); console.log('CHAMP moved=' + (Math.abs(P.pos.x - x0) + Math.abs(P.pos.z - world.spawns[2].z)).toFixed(1) + ' shots=' + match.shots + ' healing=' + !!P.heal + ' bagOpen=' + !!P.bagOpen + ' count=' + $('cbCount').textContent + ' screen=' + visibleScreen()); if (process.env.DZT_CHAMP !== 'auto') pressed.Enter = true; }, 1500);
       setTimeout(() => console.log('CHAMP results screen=' + visibleScreen() + ' over=' + match.over + ' title=' + $('overTitle').textContent + ' music=' + sfx.musicName), 2200);
-      setTimeout(() => { console.log('CHAMP chain music=' + sfx.musicName + ' playing=' + (sfx.mus.length && !sfx.mus[sfx.mus.length - 1].el.paused)); ipcRenderer.send('quit'); }, 7600);
+      setTimeout(() => { console.log('CHAMP chain screen=' + visibleScreen() + ' over=' + match.over + ' title=' + $('overTitle').textContent + ' music=' + sfx.musicName + ' playing=' + (sfx.mus.length && !sfx.mus[sfx.mus.length - 1].el.paused)); ipcRenderer.send('quit'); }, 7600);
     }, 2400);
     return;
   }
