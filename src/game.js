@@ -691,6 +691,9 @@ function startMatch(cfg) {
   buildHudStatic();
   lockPointer();
   sfx.music(null); sfx.matchStart(); // no music while fighting; the final ring brings a quiet tension track
+  sfx.preloadMusic(['victory', 'champ', 'final', 'defeat']);
+  // warm up the champion effects (shaders / buffers) while the match loads, far below the map
+  { const w = new V3(0, -400, 0); fx.pillar(w, 0xffd24a, 1, 0.05); fx.ring(w, 0xffd24a, 0.1, 0.2, 0.05); fx.sphereWave(w, 0xfff0b0, 0.2, 0.05); fx.sparks(w, 0xffd24a, 4, 1, 0.05, 0.3); }
   toast('กระโดดร่ม! กด W พุ่งไปทางที่มอง (ก้มหน้า = ดิ่งเร็ว) · ไม่กด = ลอยลงช้าๆ', 3.5);
 }
 
@@ -744,9 +747,9 @@ function beginChampion(winnerName, final) {
   flashScreen('rgba(255,205,80,0.55)');
   const at = P.pos.clone();
   fx.pillar(at, 0xffd24a, 40, 2.5, 1.6); fx.ring(at, 0xffd24a, 0.5, 14, 1.4); fx.sphereWave(new V3(at.x, at.y + 1, at.z), 0xfff0b0, 9, 1.2);
-  for (let i = 0; i < 6; i++) setTimeout(() => { if (!match || !match.champ || !P) return; const a = Math.random() * 6.28, d = 6 + Math.random() * 8; fx.sparks(new V3(P.pos.x + Math.cos(a) * d, P.pos.y + 10 + Math.random() * 8, P.pos.z + Math.sin(a) * d), [0xffd24a, 0x5fe3ff, 0xff5ccf, 0x5dffb0][i % 4], 40, 9, 1.4, 0.3); sfx.explosion(0.25, P.pos); }, 500 + i * 650);
+  for (let i = 0; i < 6; i++) setTimeout(() => { if (!match || !match.champ || !P) return; const a = Math.random() * 6.28, d = 6 + Math.random() * 8; if (!process.env.DZT_NOFW) fx.sparks(new V3(P.pos.x + Math.cos(a) * d, P.pos.y + 10 + Math.random() * 8, P.pos.z + Math.sin(a) * d), [0xffd24a, 0x5fe3ff, 0xff5ccf, 0x5dffb0][i % 4], 40, 9, 1.4, 0.3); if (!process.env.DZT_NOEXP) sfx.explosion(0.25, P.pos); }, 500 + i * 650);
   $('toast').className = ''; toastT = 0;
-  const b = $('champBanner'); b.classList.remove('small'); b.style.display = 'block';
+  const b = $('champBanner'); b.classList.remove('small'); b.style.display = process.env.DZT_NOBANNER ? 'none' : 'block';
 }
 function showChampResults() {
   if (!match || !match.champ || match.over) return;
@@ -3941,19 +3944,23 @@ if (process.env.DZT_TEST) {
     }, 1200);
     return;
   }
+  if (process.env.DZT_FRAMES) { let last = performance.now(); const log = []; const tick = () => { const t = performance.now(); log.push([t, t - last]); last = t; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+    const T0 = performance.now(); setInterval(() => window.__frameReport(performance.now() - 500, 't=' + ((performance.now() - T0) / 1000).toFixed(1) + (match && match.champ ? ' CHAMP' : '') + (match && match.over ? ' OVER' : '')), 500);
+    window.__frameReport = (from, label) => { const seg = log.filter(([t]) => t >= from); const worst = seg.map((x) => x[1]).sort((a, b) => b - a).slice(0, 5).map((v) => v.toFixed(0)); const avg = seg.reduce((s2, x) => s2 + x[1], 0) / Math.max(1, seg.length); console.log('FRAMES ' + label + ' n=' + seg.length + ' avg=' + avg.toFixed(1) + 'ms worst=' + worst.join(',')); }; }
   if (process.env.DZT_CHAMP) {
     mode = 'solo'; startMatch({ diff: 'dummy', total: 4 });
     setTimeout(() => {
       const s0 = world.spawns[2]; P.pos.copy(s0); P.state = 'alive'; P.onGround = true; P.pitch = 0; P.weapons[0] = makeWeapon('vanguard'); P.cur = 0; P.weapons[0].model.group.visible = true; P.fists.model.group.visible = false; P.inv.syringe = 2; P.hp = 60;
-      match.time = 30; for (const b of bots) { b.state = 'out'; b.lives = 0; b.mesh.g.visible = false; }
-    }, 1200);
+      if (process.env.DZT_SPLIT) { match.time = 2; setTimeout(() => { match.time = 30; console.log('CHAMP win now'); }, 1000); } else match.time = 30; for (const b of bots) { b.state = 'out'; b.lives = 0; b.mesh.g.visible = false; }
+    }, +(process.env.DZT_CHAMPAT || 1200));
     setTimeout(() => {
+      if (window.__frameReport) { const t0 = performance.now() - 1200; window.__frameReport(t0, 'win-1.2s'); }
       console.log('CHAMP champ=' + !!(match.champ) + ' over=' + match.over + ' state=' + state + ' banner=' + $('champBanner').style.display + ' music=' + sfx.musicName + ' screen=' + visibleScreen());
       const x0 = P.pos.x; keys.KeyW = true; mouse.l = true; pressed.KeyE = true; setTimeout(() => { mouse.l = false; startHeal('syringe'); }, 900);
       setTimeout(() => { keys.KeyW = false; mouse.l = false; openBag(); console.log('CHAMP moved=' + (Math.abs(P.pos.x - x0) + Math.abs(P.pos.z - world.spawns[2].z)).toFixed(1) + ' shots=' + match.shots + ' healing=' + !!P.heal + ' bagOpen=' + !!P.bagOpen + ' count=' + $('cbCount').textContent + ' screen=' + visibleScreen()); if (process.env.DZT_CHAMP !== 'auto') pressed.Enter = true; }, 1500);
       setTimeout(() => console.log('CHAMP results screen=' + visibleScreen() + ' over=' + match.over + ' title=' + $('overTitle').textContent + ' music=' + sfx.musicName), 2200);
       setTimeout(() => { console.log('CHAMP chain screen=' + visibleScreen() + ' over=' + match.over + ' title=' + $('overTitle').textContent + ' music=' + sfx.musicName + ' playing=' + (sfx.mus.length && !sfx.mus[sfx.mus.length - 1].el.paused)); ipcRenderer.send('quit'); }, 7600);
-    }, 2400);
+    }, +(process.env.DZT_CHAMPAT || 1200) + 1200);
     return;
   }
   if (process.env.DZT_GRAVE) {

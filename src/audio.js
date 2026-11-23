@@ -186,6 +186,11 @@ class Sfx {
   ambientOff() { for (const k in this.amb) this.ambient(k, 0); }
   // ---------------- music (streamed <audio>, crossfaded) ----------------
   setMusicVolume(v) { this.musicVol = v; }
+  // load + decode tracks ahead of time (e.g. the victory music at match start) so starting them never hitches
+  preloadMusic(names) {
+    this.preloaded = this.preloaded || {};
+    for (const n of names) { const def = BANK.MUSIC[n]; if (!def || this.preloaded[n]) continue; const file = path.join(ASSET, 'music', def.f + '.mp3'); if (!fs.existsSync(file)) continue; const el = new Audio(pathToFileURL(file).href); el.preload = 'auto'; el.load(); this.preloaded[n] = el; }
+  }
   music(name) {
     if (this.musicName === name) return;
     this.musicName = name;
@@ -193,7 +198,9 @@ class Sfx {
     const def = name && BANK.MUSIC[name]; if (!def) return;
     const file = path.join(ASSET, 'music', def.f + '.mp3');
     if (!fs.existsSync(file)) return;
-    const el = new Audio(pathToFileURL(file).href); el.loop = def.loop; el.volume = 0;
+    const el = (this.preloaded && this.preloaded[name]) || new Audio(pathToFileURL(file).href);
+    if (this.preloaded) delete this.preloaded[name];
+    el.currentTime = 0; el.loop = def.loop; el.volume = 0;
     if (def.next) el.addEventListener('ended', () => { if (this.musicName === name) { this.musicName = null; this.music(def.next); } });
     el.play().catch(() => {});
     this.mus.push({ el, def, v: 0, target: 1 });
