@@ -99,3 +99,4 @@ Some files are trimmed (shorter loops) for size.
 | sfx/amb_metal.mp3 | 28486 | https://cdn.pixabay.com/audio/2022/03/09/audio_e56c8e0382.mp3 |
 | sfx/amb_alien.mp3 | 304974 | https://cdn.pixabay.com/audio/2025/02/23/audio_b371629a97.mp3 |
 | sfx/amb_cliff.mp3 | 371074 | https://cdn.pixabay.com/audio/2025/07/07/audio_60d6b38711.mp3 |
+| music/music_champ.mp3 | 249655 | https://cdn.pixabay.com/audio/2024/10/11/audio_3030f9316f.mp3 |

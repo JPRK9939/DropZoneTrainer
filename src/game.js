@@ -108,7 +108,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'F11') { ipcRenderer.send('toggle-fullscreen'); return; }
   if (e.repeat) return;
   keys[e.code] = true; pressed[e.code] = true;
-  if ((e.code === 'Tab' || e.code === 'KeyI') && state === 'playing' && P) { if (P.bagOpen) closeBag(); else openBag(); }
+  if ((e.code === 'Tab' || e.code === 'KeyI') && state === 'playing' && P && !(match && match.champ)) { if (P.bagOpen) closeBag(); else openBag(); }
   else if (e.code === 'Escape') escapeUI(e);
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -131,6 +131,7 @@ function lockPointer() {
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) { if (state === 'paused') { state = 'playing'; showScreen(null); } }
+  else if (state === 'playing' && match && match.champ) showChampResults();
   else if (state === 'playing' && !(P && P.bagOpen)) pauseGame();
 });
 
@@ -639,6 +640,7 @@ function aliveCount() {
 // Match lifecycle
 // =====================================================================
 function clearMatch() {
+  if ($('champBanner')) $('champBanner').style.display = 'none';
   if (P && P.mesh) { disposeChar(P.mesh); P.mesh = null; }
   for (const o of trail.pool) o.m.visible = false;
   skyTrails.clear();
@@ -730,12 +732,41 @@ function quitToMenu() {
 
 const REMATCH_SECS = 12;
 // personal end (out of lives) or final result. final = the whole match is decided.
+// Winning does not end your control: you keep running, shooting and healing to music while a CHAMPION
+// banner shows. Bag, pickups, skills and grenades are locked. Enter or Esc opens the results.
+function beginChampion(winnerName, final) {
+  match.champ = { name: winnerName, final };
+  P.spawnProtect = now + 99999;
+  if (P.bagOpen) closeBag();
+  if (wheel.open) closeWheel();
+  if (P.nadeEquip) unequipNade();
+  sfx.music('victory');
+  flashScreen('rgba(255,205,80,0.55)');
+  const at = P.pos.clone();
+  fx.pillar(at, 0xffd24a, 40, 2.5, 1.6); fx.ring(at, 0xffd24a, 0.5, 14, 1.4); fx.sphereWave(new V3(at.x, at.y + 1, at.z), 0xfff0b0, 9, 1.2);
+  for (let i = 0; i < 6; i++) setTimeout(() => { if (!match || !match.champ || !P) return; const a = Math.random() * 6.28, d = 6 + Math.random() * 8; fx.sparks(new V3(P.pos.x + Math.cos(a) * d, P.pos.y + 10 + Math.random() * 8, P.pos.z + Math.sin(a) * d), [0xffd24a, 0x5fe3ff, 0xff5ccf, 0x5dffb0][i % 4], 40, 9, 1.4, 0.3); sfx.explosion(0.25, P.pos); }, 500 + i * 650);
+  $('toast').textContent = ''; $('toast').style.opacity = 0;
+  const b = $('champBanner'); b.classList.remove('small'); b.style.display = 'block';
+  setTimeout(() => { if (match && match.champ && !match.over) b.classList.add('small'); }, 6500);
+}
+function showChampResults() {
+  if (!match || !match.champ || match.over) return;
+  const c = match.champ;
+  $('champBanner').style.display = 'none';
+  match.champShown = true;
+  endMatch(true, c.name, c.final);
+}
 function endMatch(win, winnerName, final = mode === 'solo') {
   if (!match) return;
+  if (win && !match.over && !match.champShown && P && P.state === 'alive' && state === 'playing') {
+    if (!match.champ) beginChampion(winnerName, final);
+    else if (final) match.champ.final = true;
+    return;
+  }
   if (match.over) { if (final) finalizeMatch(win, winnerName); return; }
   match.over = true;
   state = 'over';
-  sfx.ambientOff(); sfx.music(win ? 'victory' : 'defeat');
+  sfx.ambientOff(); if (!win || !match.champ) sfx.music(win ? 'victory' : 'defeat');
   if (document.pointerLockElement) document.exitPointerLock();
   const acc = match.shots ? (match.hits / match.shots * 100) : 0;
   const hs = match.hits ? (match.heads / match.hits * 100) : 0;
@@ -827,16 +858,18 @@ function updatePlayer(dt) {
   if (P.state === 'knocked') updateKnocked(dt);
   if (P.state === 'dead') { setCamera(dt); return; }
 
-  if (P.state === 'alive') {
+  const champ = !!(match && match.champ);
+  if (P.state === 'alive' && !champ) {
     if (pressed.KeyQ) useTac();
     if (pressed.KeyZ) useUlt();
     if (pressed.KeyE) tryPickup();
   }
+  if (champ && (pressed.Enter || pressed.NumpadEnter)) showChampResults();
   updateMovement(dt);
   if (pressed.KeyC) startInspect();
   if (P.nadeCd > 0) P.nadeCd -= dt;
   if (P.throwT > 0) P.throwT -= dt;
-  nadeInput(dt);
+  if (!champ) nadeInput(dt);
   healInput();
   if (P.state === 'alive') { updateWeapon(dt); updateHeal(dt); }
   else { P.ads = approach(P.ads, 0, dt * 6); }
@@ -1820,6 +1853,7 @@ window.addEventListener('pointerup', (e) => {
   renderBag();
 });
 function openBag() {
+  if (match && match.champ) return; // champion lap: bag locked
   if (!P || (P.state !== 'alive' && P.state !== 'knocked')) return;
   P.bagOpen = true; renderBag(); $('bag').style.display = 'flex'; sfx.bag();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -2862,7 +2896,7 @@ function netTick(dt) {
   }
 }
 function checkWin() {
-  if (mode === 'client' || !match || match.final) return;
+  if (mode === 'client' || !match || match.final || match.champ) return;
   if (match.time < 5) return;
   const alive = allCombatants().filter((c) => c.state !== 'out');
   if (alive.length <= 1) {
@@ -2980,7 +3014,7 @@ function updateRing(dt) {
   if (tick) ring.tickT = 1;
   ring.outside = !!P && (P.state === 'alive' || P.state === 'knocked') && ringDist(P.pos) > 0;
   if (!tick) return;
-  if (ring.outside) ringHurtLocal(ring.dmg);
+  if (ring.outside && !match.champ) ringHurtLocal(ring.dmg);
   if (mode !== 'client') for (const b of bots) if ((b.state === 'alive' || b.state === 'knocked') && ringDist(b.pos) > 0) ringHurtBot(b, ring.dmg);
 }
 
@@ -3485,7 +3519,7 @@ function updateAmbience(dt) {
   sfx.ambient('amb_fire', clamp(1 - fd / 14, 0, 1) * 0.8);
   const sky = P.state === 'sky' || (P.state === 'alive' && !P.onGround && P.vel.y < -18);
   sfx.ambient('skydive_wind', sky ? clamp(Math.hypot(P.vel.x, P.vel.y, P.vel.z) / 45, 0.35, 1) : 0);
-  if ((ambT -= dt) <= 0) { ambT = 0.5; if (ring.idx >= 4 || aliveCount() <= 4) sfx.music('final'); }
+  if ((ambT -= dt) <= 0) { ambT = 0.5; if (!match.champ && (ring.idx >= 4 || aliveCount() <= 4)) sfx.music('final'); }
 }
 let uiHoverEl = null;
 document.addEventListener('mouseover', (e) => {
@@ -3900,6 +3934,21 @@ if (process.env.DZT_TEST) {
       setTimeout(() => console.log('RESP after state=' + P.state + ' guns=' + P.weapons.map((w) => w && w.def.id + ':' + w.mag).join(',') + ' cur=' + P.cur + ' ammo=' + JSON.stringify(P.ammo) + ' inv=' + JSON.stringify(P.inv) + ' nades=' + JSON.stringify(P.nades)), 5000);
       setTimeout(() => ipcRenderer.send('quit'), 5600);
     }, 1200);
+    return;
+  }
+  if (process.env.DZT_CHAMP) {
+    mode = 'solo'; startMatch({ diff: 'dummy', total: 4 });
+    setTimeout(() => {
+      const s0 = world.spawns[2]; P.pos.copy(s0); P.state = 'alive'; P.onGround = true; P.pitch = 0; P.weapons[0] = makeWeapon('vanguard'); P.cur = 0; P.weapons[0].model.group.visible = true; P.fists.model.group.visible = false; P.inv.syringe = 2; P.hp = 60;
+      match.time = 30; for (const b of bots) { b.state = 'out'; b.lives = 0; b.mesh.g.visible = false; }
+    }, 1200);
+    setTimeout(() => {
+      console.log('CHAMP champ=' + !!(match.champ) + ' over=' + match.over + ' state=' + state + ' banner=' + $('champBanner').style.display + ' music=' + sfx.musicName + ' screen=' + visibleScreen());
+      const x0 = P.pos.x; keys.KeyW = true; mouse.l = true; pressed.KeyE = true; setTimeout(() => { mouse.l = false; startHeal('syringe'); }, 900);
+      setTimeout(() => { keys.KeyW = false; mouse.l = false; openBag(); console.log('CHAMP moved=' + (Math.abs(P.pos.x - x0) + Math.abs(P.pos.z - world.spawns[2].z)).toFixed(1) + ' shots=' + match.shots + ' healing=' + !!P.heal + ' bagOpen=' + !!P.bagOpen); pressed.Enter = true; }, 1500);
+      setTimeout(() => console.log('CHAMP results screen=' + visibleScreen() + ' over=' + match.over + ' title=' + $('overTitle').textContent + ' music=' + sfx.musicName), 2200);
+      setTimeout(() => ipcRenderer.send('quit'), 2800);
+    }, 2400);
     return;
   }
   if (process.env.DZT_GRAVE) {

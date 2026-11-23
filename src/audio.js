@@ -194,6 +194,7 @@ class Sfx {
     const file = path.join(ASSET, 'music', def.f + '.mp3');
     if (!fs.existsSync(file)) return;
     const el = new Audio(pathToFileURL(file).href); el.loop = def.loop; el.volume = 0;
+    if (def.next) el.addEventListener('ended', () => { if (this.musicName === name) { this.musicName = null; this.music(def.next); } });
     el.play().catch(() => {});
     this.mus.push({ el, def, v: 0, target: 1 });
   }
