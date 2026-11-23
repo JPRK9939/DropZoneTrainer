@@ -70,10 +70,15 @@ const sun = new THREE.DirectionalLight(0xffb070, 3.0);
 sun.position.set(220, 150, -140); // same direction as before, further out for the 400 m map
 sun.castShadow = true;
 sun.shadow.mapSize.set(3072, 3072);
-const sc = sun.shadow.camera; sc.left = -215; sc.right = 215; sc.top = 215; sc.bottom = -215; sc.near = 10; sc.far = 520;
+const sc = sun.shadow.camera; sc.left = -170; sc.right = 170; sc.top = 170; sc.bottom = -170; sc.near = 10; sc.far = 560;
+const SUN_DIR = new THREE.Vector3(220, 150, -140);
+function followSun(p) {   // keep the shadow box centred on the player, snapped to shadow texels (no shimmer)
+  const tex = 340 / sun.shadow.mapSize.x, x = Math.round(p.x / tex) * tex, z = Math.round(p.z / tex) * tex;
+  sun.target.position.set(x, 0, z); sun.position.set(x + SUN_DIR.x, SUN_DIR.y, z + SUN_DIR.z); sun.target.updateMatrixWorld();
+}
 sun.shadow.bias = -0.0008;
 function applyShadows() { const on = settings.shadows !== 'off'; if (sun.castShadow !== on) { sun.castShadow = on; scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; }); } shadowT = 0; }
-scene.add(sun);
+scene.add(sun); scene.add(sun.target);
 applyShadows();
 
 const vmScene = new THREE.Scene();
@@ -86,6 +91,7 @@ const world = new World(scene);
 const fx = SkillFx.create(scene, world);
 const skyTrails = require('./trails').create(scene, camera); // glowing per-legend skydive trails
 world.build();
+requestAnimationFrame(() => { try { buildMapImage(); } catch (e) { console.error('map image failed', e); } });
 world.mergeStatic();
 const sfx = new Sfx();
 applyAudioSettings(); sfx.init(); // start decoding the sound bank while the menu is up
@@ -109,6 +115,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys[e.code] = true; pressed[e.code] = true;
   if ((e.code === 'Tab' || e.code === 'KeyI') && state === 'playing' && P && !(match && match.champ)) { if (P.bagOpen) closeBag(); else openBag(); }
+  else if (e.code === 'KeyM' && (state === 'playing' || BM.open) && P) { if (BM.open) closeBigMap(); else if (!P.bagOpen) openBigMap(); }
   else if (e.code === 'Escape') escapeUI(e);
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -132,7 +139,7 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) { if (state === 'paused') { state = 'playing'; showScreen(null); } }
   else if (state === 'playing' && match && match.champ) showChampResults();
-  else if (state === 'playing' && !(P && P.bagOpen)) pauseGame();
+  else if (state === 'playing' && !(P && P.bagOpen) && !BM.open) pauseGame();
 });
 
 // =====================================================================
@@ -680,9 +687,10 @@ function createBot(id, look) {
 function botSkydive(b, first) {
   // same drop as the player: start 190-230 m up, glide toward a chosen landing spot
   const s = randomSpawn(first ? 0 : 30, P ? P.pos : null);
-  const a = Math.random() * Math.PI * 2, off = rand(15, 70), lim = world.half - 12;
+  let a = Math.random() * Math.PI * 2, off = rand(15, 70);
+  for (let k = 0; k < 6 && world.island && !world.island.inside(s.x + Math.cos(a) * off, s.z + Math.sin(a) * off, 20); k++) { a = Math.random() * Math.PI * 2; off *= 0.6; }
   b.skyTarget = new V3(s.x, 0, s.z);
-  b.pos.set(clamp(s.x + Math.cos(a) * off, -lim, lim), 190 + rand(0, 40), clamp(s.z + Math.sin(a) * off, -lim, lim));
+  b.pos.set(s.x + Math.cos(a) * off, 190 + rand(0, 40), s.z + Math.sin(a) * off);
   b.skyDive = Math.random() < 0.8 ? rand(0.55, 1) : rand(0.2, 0.5);    // how hard this bot dives (look-down amount)
   b.vel.set(0, -10, 0);
   b.state = 'sky';
@@ -791,6 +799,7 @@ function startMatch(cfg) {
 let pausedAt = -1;
 function visibleScreen() { return screens.find((id) => $(id).style.display === 'flex') || null; }
 function escapeUI(e) {
+  if (BM.open) { closeBigMap(); return; }
   if (P && P.bagOpen) { closeBag(); return; }
   if (wheel.open) { closeWheel(); return; }
   if ($('pwBox') && $('pwBox').style.display !== 'none' && visibleScreen() === 'online') { $('pwBox').style.display = 'none'; return; }
@@ -3085,42 +3094,48 @@ function checkWin() {
 // =====================================================================
 // each round: wait (s), shrink (s), radius at end, damage/sec outside
 const RING_ROUNDS = [
-  // bigger 400 m map: wider first circles, a bit more time to rotate
-  { wait: 75, shrink: 50, r: 180, dmg: 2 },
-  { wait: 55, shrink: 42, r: 115, dmg: 3 },
-  { wait: 42, shrink: 34, r: 68, dmg: 5 },
-  { wait: 32, shrink: 26, r: 36, dmg: 8 },
-  { wait: 25, shrink: 20, r: 14, dmg: 12 },
+  // ~700 m island: wide first circles, time to rotate between towns
+  { wait: 80, shrink: 60, r: 260, dmg: 2 },
+  { wait: 60, shrink: 48, r: 165, dmg: 3 },
+  { wait: 46, shrink: 38, r: 100, dmg: 5 },
+  { wait: 34, shrink: 28, r: 55, dmg: 8 },
+  { wait: 26, shrink: 22, r: 24, dmg: 12 },
   { wait: 20, shrink: 18, r: 0, dmg: 20 },
 ];
-const RING_START_R = 292; // covers the whole 400 m map
+const RING_START_R = 420; // covers the whole island
 const ring = { stages: [], cx: 0, cz: 0, r: RING_START_R, nx: 0, nz: 0, nr: RING_START_R, idx: 0, phase: 'wait', left: 0, dmg: 0, tickT: 0, outside: false };
-const ringMat = new THREE.MeshBasicMaterial({ color: 0xff3d5a, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false, fog: false });
-const ringMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 500, 96, 1, true), ringMat);
-ringMesh.position.y = 150; ringMesh.visible = false; ringMesh.renderOrder = 5;
+// storm walls: a curtain rising from the ground that fades out with height (a tall hard-edged tube
+// looked like a dark lid over the sky from inside)
+const ringFade = (() => { const c = document.createElement('canvas'); c.width = 4; c.height = 128; const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,1)'); g.fillStyle = gr; g.fillRect(0, 0, 4, 128); return new THREE.CanvasTexture(c); })();
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xff3d5a, transparent: true, opacity: 0.32, alphaMap: ringFade, side: THREE.DoubleSide, depthWrite: false, fog: false });
+const ringMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 140, 128, 1, true), ringMat);
+ringMesh.position.y = 50; ringMesh.visible = false; ringMesh.renderOrder = 5;
 scene.add(ringMesh);
-const ringNextMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false, fog: false });
-const ringNextMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 500, 96, 1, true), ringNextMat);
-ringNextMesh.position.y = 150; ringNextMesh.visible = false;
+const ringNextMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, alphaMap: ringFade, side: THREE.DoubleSide, depthWrite: false, fog: false });
+const ringNextMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 60, 128, 1, true), ringNextMat);
+ringNextMesh.position.y = 20; ringNextMesh.visible = false;
 scene.add(ringNextMesh);
 
 function initRing(seed) {
   const R = World.mulberry32((seed || 1) ^ 0x5a17);
-  ring.stages = [{ x: 0, z: 0, r: RING_START_R }];
-  let cx = 0, cz = 0, cr = RING_START_R;
-  for (let i = 0; i < RING_ROUNDS.length; i++) {
-    const nr = RING_ROUNDS[i].r;
-    // new circle fully inside the current one, and its center kept inside the map
-    const lim = world.half - Math.max(nr, 8);
-    let nx = cx, nz = cz;
-    for (let k = 0; k < 20; k++) {
-      const a = R() * Math.PI * 2, d = Math.sqrt(R()) * Math.max(0, Math.min(cr, world.half) - nr);
-      const tx = cx + Math.cos(a) * d, tz = cz + Math.sin(a) * d;
-      if (Math.abs(tx) <= lim && Math.abs(tz) <= lim) { nx = tx; nz = tz; break; }
+  // pick where the match ends (a random named place), then build the circles backwards from it:
+  // every circle contains the next one, and the first contains the second
+  const locs = (world.locations && world.locations.length) ? world.locations : [{ name: 'CENTER', x: 0, z: 0, r: 40 }];
+  const end = locs[Math.floor(R() * locs.length)];
+  const n = RING_ROUNDS.length, cs = new Array(n + 1);
+  const ea = R() * Math.PI * 2, ed = R() * end.r * 0.5;
+  cs[n] = { x: end.x + Math.cos(ea) * ed, z: end.z + Math.sin(ea) * ed, r: 0 };
+  for (let i = n - 1; i >= 1; i--) {
+    const r = RING_ROUNDS[i - 1].r, nx = cs[i + 1], slack = r - nx.r;
+    let best = null;
+    for (let k = 0; k < 30 && !best; k++) {
+      const a = R() * Math.PI * 2, d = Math.sqrt(R()) * slack * 0.85, x = nx.x + Math.cos(a) * d, z = nx.z + Math.sin(a) * d;
+      if (Math.hypot(x, z) <= RING_START_R - r && (!world.island || world.island.inside(x, z, -Math.min(r * 0.6, 120)))) best = { x, z, r };
     }
-    ring.stages.push({ x: nx, z: nz, r: nr });
-    cx = nx; cz = nz; cr = nr;
+    cs[i] = best || { x: nx.x * 0.7, z: nx.z * 0.7, r };
   }
+  cs[0] = { x: 0, z: 0, r: RING_START_R };
+  ring.stages = cs; ring.endName = end.name;
   ring.tickT = 0; ring.outside = false;
   computeRing(0);
 }
@@ -3187,6 +3202,7 @@ function updateRing(dt) {
   ring.outside = !!P && (P.state === 'alive' || P.state === 'knocked') && ringDist(P.pos) > 0;
   if (!tick) return;
   if (ring.outside && !match.champ) ringHurtLocal(ring.dmg);
+  if (P && P.state === 'alive' && P.onGround && P.pos.y < 0.6 && !match.champ && world.lava && world.lava.some(([lx, lz, lr]) => Math.hypot(P.pos.x - lx, P.pos.z - lz) < lr)) { ringHurtLocal(8); toast('ลาวา! ออกไปเร็ว', 0.8, 'bad'); }
   if (mode !== 'client') for (const b of bots) if ((b.state === 'alive' || b.state === 'knocked') && ringDist(b.pos) > 0) ringHurtBot(b, ring.dmg);
 }
 
@@ -3215,7 +3231,91 @@ function botRingSteer(b, fighting) {
 
 // minimap: 170px, whole map, current ring (red), next ring (white), you (arrow)
 const mm = { cv: null, ctx: null };
+// one top-down render of the whole island (after the world is built) — used by the minimap and the M map
+const MAPI = { img: null, ext: 0, px: 2048 };
+function buildMapImage() {
+  const ext = MAPI.ext = (world.island ? world.island.EXT : world.half) + 30, S = MAPI.px;
+  const cam = new THREE.OrthographicCamera(-ext, ext, ext, -ext, 1, 1500);
+  cam.position.set(0, 800, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0);
+  const rt = new THREE.WebGLRenderTarget(S, S);
+  const fog = scene.fog; scene.fog = null;
+  const hidden = []; scene.traverse((o) => { if ((o.isPoints || o.isSprite || (o.material && o.material.blending === THREE.AdditiveBlending) || (o.geometry && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius > 500)) && o.visible) { hidden.push(o); o.visible = false; } });
+  // flat, bright light from above for a readable map (shadows off for the capture)
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 2.6), top = new THREE.DirectionalLight(0xfff4e8, 1.6); top.position.set(120, 400, 80); scene.add(hemi, top);
+  const sunI = sun.intensity, sunSh = sun.castShadow; sun.intensity = 0.4; sun.castShadow = false;
+  const oldTgt = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.setClearColor(0x0b0f14, 1); renderer.clear(); renderer.render(scene, cam);
+  const buf = new Uint8Array(S * S * 4); renderer.readRenderTargetPixels(rt, 0, 0, S, S, buf); renderer.setRenderTarget(oldTgt);
+  for (const o of hidden) o.visible = true; scene.fog = fog; rt.dispose();
+  scene.remove(hemi, top); hemi.dispose(); top.dispose(); sun.intensity = sunI; sun.castShadow = sunSh;
+  const cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d'); const im = g.createImageData(S, S);
+  for (let y = 0; y < S; y++) im.data.set(buf.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);   // flip vertically
+  { const lut = new Uint8Array(256); for (let i = 0; i < 256; i++) lut[i] = Math.round(255 * Math.pow(i / 255, 0.62)); const d = im.data; for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; } }   // lift the dark ground
+  g.putImageData(im, 0, 0);
+  { const tmp = document.createElement('canvas'); tmp.width = tmp.height = S; const tg = tmp.getContext('2d'); tg.filter = 'brightness(1.35) contrast(1.12) saturate(1.15)'; tg.drawImage(cv, 0, 0); g.clearRect(0, 0, S, S); g.drawImage(tmp, 0, 0); }
+  // map look: lift shadows a little, then draw the shore line + darken the sea/cliffs outside it
+  if (world.island) {
+    const k = S / (2 * ext), P2 = (x) => (x + ext) * k, pts = world.island.outline(240);
+    g.save(); g.beginPath(); g.rect(0, 0, S, S); pts.forEach(([x, z], i) => (i ? g.lineTo(P2(x), P2(z)) : g.moveTo(P2(x), P2(z)))); g.closePath();
+    g.fillStyle = 'rgba(8,10,14,0.55)'; g.fill('evenodd'); g.restore();
+    g.beginPath(); pts.forEach(([x, z], i) => (i ? g.lineTo(P2(x), P2(z)) : g.moveTo(P2(x), P2(z)))); g.closePath(); g.strokeStyle = 'rgba(255,220,170,0.5)'; g.lineWidth = 3; g.stroke();
+  }
+  MAPI.img = cv;
+}
+const W2M = (x) => (x + MAPI.ext) / (2 * MAPI.ext) * MAPI.px;   // world -> map image pixel
+function nearestPlace(x, z) { let best = null, bd = 1e9; for (const l of world.locations || []) { const d = Math.hypot(x - l.x, z - l.z) - l.r; if (d < bd) { bd = d; best = l; } } return bd < 25 ? best : null; }
+// ---- full map (M): wheel = zoom at cursor, drag = pan, M / Esc = close
+const BM = { open: false, zoom: 1, cx: 0, cz: 0, drag: null };
+function openBigMap() {
+  if (!MAPI.img || !P) return;
+  BM.open = true; BM.zoom = 1; BM.cx = 0; BM.cz = 0;
+  $('bigmap').style.display = 'block';
+  if (document.pointerLockElement) document.exitPointerLock();
+  sfx.ui('click'); drawBigMap();
+}
+function closeBigMap() { if (!BM.open) return; BM.open = false; $('bigmap').style.display = 'none'; if (state === 'playing') lockPointer(); }
+function drawBigMap() {
+  if (!BM.open) return;
+  const cv = $('bigmapCv'), W = cv.width = innerWidth, H = cv.height = innerHeight, g = cv.getContext('2d');
+  const base = Math.min(W, H) * 0.92 / (2 * MAPI.ext), sc = base * BM.zoom;             // px per metre
+  const X = (x) => W / 2 + (x - BM.cx) * sc, Y = (z) => H / 2 + (z - BM.cz) * sc;
+  g.fillStyle = '#07090d'; g.fillRect(0, 0, W, H);
+  g.imageSmoothingEnabled = true; g.drawImage(MAPI.img, X(-MAPI.ext), Y(-MAPI.ext), 2 * MAPI.ext * sc, 2 * MAPI.ext * sc);
+  // rings: storm tint outside, current (red), next (white dashed)
+  g.save(); g.fillStyle = 'rgba(255,60,90,0.18)'; g.beginPath(); g.rect(0, 0, W, H); g.arc(X(ring.cx), Y(ring.cz), Math.max(0, ring.r) * sc, 0, Math.PI * 2, true); g.fill('evenodd'); g.restore();
+  g.lineWidth = 2.5; g.strokeStyle = '#ff4060'; g.beginPath(); g.arc(X(ring.cx), Y(ring.cz), Math.max(0.5, ring.r) * sc, 0, Math.PI * 2); g.stroke();
+  if (ring.phase !== 'closed') { g.strokeStyle = '#fff'; g.setLineDash([8, 6]); g.beginPath(); g.arc(X(ring.nx), Y(ring.nz), Math.max(0.5, ring.nr) * sc, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+  // place names (bigger when zoomed in)
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const fs2 = Math.round(clamp(11 + BM.zoom * 2.5, 12, 26));
+  for (const l of world.locations || []) {
+    const x = X(l.x), y = Y(l.z);
+    g.font = '700 ' + fs2 + 'px Bahnschrift, Segoe UI, sans-serif';
+    const tw = g.measureText(l.name).width;
+    g.fillStyle = 'rgba(8,12,18,0.72)'; g.fillRect(x - tw / 2 - 6, y - fs2 * 0.7, tw + 12, fs2 * 1.4);
+    g.fillStyle = '#eaf6ff'; g.fillText(l.name, x, y);
+  }
+  // you
+  if (P && P.state !== 'out') {
+    const x = X(P.state === 'dead' ? P.deathPos.x : P.pos.x), y = Y(P.state === 'dead' ? P.deathPos.z : P.pos.z);
+    g.save(); g.translate(x, y); g.rotate(-P.yaw + Math.PI); g.fillStyle = '#ffd23a'; g.strokeStyle = '#000'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(0, 11); g.lineTo(7, -7); g.lineTo(-7, -7); g.closePath(); g.stroke(); g.fill(); g.restore();
+  }
+  const here = P ? nearestPlace(P.pos.x, P.pos.z) : null;
+  $('bigmapInfo').textContent = (here ? 'คุณอยู่ที่ ' + here.name + ' · ' : '') + 'วงสุดท้าย: ' + (ring.phase === 'closed' || ring.idx >= 4 ? (ring.endName || '?') : '???') + ' · ล้อเมาส์ = ซูม · ลาก = เลื่อน · M / Esc = ปิด';
+}
+addEventListener('wheel', (e) => {
+  if (!BM.open) return;
+  const W = innerWidth, H = innerHeight, base = Math.min(W, H) * 0.92 / (2 * MAPI.ext);
+  const sc0 = base * BM.zoom, wx = BM.cx + (e.clientX - W / 2) / sc0, wz = BM.cz + (e.clientY - H / 2) / sc0;
+  BM.zoom = clamp(BM.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2), 1, 8);
+  const sc1 = base * BM.zoom; BM.cx = wx - (e.clientX - W / 2) / sc1; BM.cz = wz - (e.clientY - H / 2) / sc1;
+  drawBigMap();
+}, { passive: true });
+addEventListener('mousedown', (e) => { if (BM.open && e.target.id === 'bigmapCv') BM.drag = [e.clientX, e.clientY, BM.cx, BM.cz]; });
+addEventListener('mousemove', (e) => { if (!BM.open || !BM.drag) return; const sc = Math.min(innerWidth, innerHeight) * 0.92 / (2 * MAPI.ext) * BM.zoom; BM.cx = BM.drag[2] - (e.clientX - BM.drag[0]) / sc; BM.cz = BM.drag[3] - (e.clientY - BM.drag[1]) / sc; drawBigMap(); });
+addEventListener('mouseup', () => { BM.drag = null; });
 function drawMinimap() {
+  if (MAPI.img) return drawMinimapImg();
   if (!mm.cv) { mm.cv = $('minimap'); mm.ctx = mm.cv.getContext('2d'); }
   const c = mm.ctx, S = mm.cv.width, H = world.half, k = S / (2 * H);
   const X = (x) => (x + H) * k, Y = (z) => (z + H) * k;
@@ -3236,6 +3336,26 @@ function drawMinimap() {
   }
   c.strokeStyle = 'rgba(255,255,255,0.3)'; c.lineWidth = 1; c.strokeRect(0.5, 0.5, S - 1, S - 1);
 }
+function drawMinimapImg() {
+  if (!mm.cv) { mm.cv = $('minimap'); mm.ctx = mm.cv.getContext('2d'); }
+  const c = mm.ctx, S = mm.cv.width, VIEW = 150, k = S / VIEW;
+  const ctr = P ? (P.state === 'dead' ? P.deathPos : P.pos) : { x: 0, z: 0 };
+  const X = (x) => S / 2 + (x - ctr.x) * k, Y = (z) => S / 2 + (z - ctr.z) * k;
+  c.fillStyle = '#07090d'; c.fillRect(0, 0, S, S);
+  const pp = MAPI.px / (2 * MAPI.ext);   // map pixels per metre
+  c.drawImage(MAPI.img, W2M(ctr.x - VIEW / 2), W2M(ctr.z - VIEW / 2), VIEW * pp, VIEW * pp, 0, 0, S, S);
+  c.save(); c.fillStyle = 'rgba(255,60,90,0.28)'; c.beginPath(); c.rect(0, 0, S, S); c.arc(X(ring.cx), Y(ring.cz), Math.max(0, ring.r) * k, 0, Math.PI * 2, true); c.fill('evenodd'); c.restore();
+  c.lineWidth = 2; c.strokeStyle = '#ff4060'; c.beginPath(); c.arc(X(ring.cx), Y(ring.cz), Math.max(0.5, ring.r) * k, 0, Math.PI * 2); c.stroke();
+  if (ring.phase !== 'closed') { c.strokeStyle = '#ffffff'; c.setLineDash([4, 3]); c.beginPath(); c.arc(X(ring.nx), Y(ring.nz), Math.max(0.5, ring.nr) * k, 0, Math.PI * 2); c.stroke(); c.setLineDash([]); }
+  if (P && P.state !== 'dead' && P.state !== 'out') {
+    if (!inNextRing(P.pos.x, P.pos.z)) { c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(S / 2, S / 2); c.lineTo(X(ring.nx), Y(ring.nz)); c.stroke(); }
+    c.save(); c.translate(S / 2, S / 2); c.rotate(-P.yaw + Math.PI); c.fillStyle = '#ffd23a'; c.strokeStyle = '#000'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(0, 7); c.lineTo(5, -5); c.lineTo(-5, -5); c.closePath(); c.stroke(); c.fill(); c.restore();
+  }
+  const here = P ? nearestPlace(P.pos.x, P.pos.z) : null;
+  if (here) { c.font = '700 11px Bahnschrift, Segoe UI, sans-serif'; c.textAlign = 'center'; const tw = c.measureText(here.name).width; c.fillStyle = 'rgba(8,12,18,0.75)'; c.fillRect(S / 2 - tw / 2 - 5, S - 18, tw + 10, 15); c.fillStyle = '#eaf6ff'; c.fillText(here.name, S / 2, S - 7); }
+  c.strokeStyle = 'rgba(255,255,255,0.3)'; c.lineWidth = 1; c.strokeRect(0.5, 0.5, S - 1, S - 1);
+}
 function updateRingHUD() {
   const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
   let txt;
@@ -3246,7 +3366,7 @@ function updateRingHUD() {
   if (P && !inNextRing(P.pos.x, P.pos.z) && ring.phase !== 'closed') txt += '<br>ห่างวงถัดไป <b>' + Math.ceil(Math.hypot(P.pos.x - ring.nx, P.pos.z - ring.nz) - ring.nr) + ' m</b>';
   if (txt !== mm.txt) { mm.txt = txt; $('ringInfo').innerHTML = txt; }
   const so = ring.outside ? '1' : '0'; if (so !== mm.so) { mm.so = so; $('stormOverlay').style.opacity = so; }
-  if (now - (mm.t || 0) > 0.066 || now < (mm.t || 0)) { mm.t = now; drawMinimap(); }
+  if (now - (mm.t || 0) > 0.066 || now < (mm.t || 0)) { mm.t = now; drawMinimap(); if (BM.open && !BM.drag) drawBigMap(); }
 }
 
 // =====================================================================
@@ -3683,7 +3803,7 @@ function updateAmbience(dt) {
   sfx.ambient('amb_chimes', near(0, -165, 25, 30));
   sfx.ambient('amb_street', near(150, -150, 22, 28));
   sfx.ambient('amb_metal', near(-150, 150, 24, 30));
-  sfx.ambient('amb_cliff', clamp(1 - (200 - Math.max(Math.abs(x), Math.abs(z))) / 35, 0, 1) * 0.9 * lo);
+  sfx.ambient('amb_cliff', clamp(1 - ((world.island ? world.island.radiusAt(x, z) : 200) - Math.hypot(x, z)) / 40, 0, 1) * 0.9 * lo);
   sfx.ambient('amb_jungle', near(-165, 0, 35));
   sfx.ambient('amb_alien', near(165, 0, 30));
   sfx.ambient('amb_water', near(0, 172, 30, 35));
@@ -3691,6 +3811,7 @@ function updateAmbience(dt) {
   sfx.ambient('amb_neon', near(150, -150, 18, 25) * 0.8);
   sfx.ambient('amb_crowd', near(-150, -150, 25, 30));
   let fd = 99; for (const fs of world.fireSpots || []) { const d = Math.hypot(x - fs[0], z - fs[2]); if (d < fd) fd = d; }
+  for (const [lx, lz, lr] of world.lava || []) { const d = Math.hypot(x - lx, z - lz) - lr; if (d < fd) fd = Math.max(0, d); }
   sfx.ambient('amb_fire', clamp(1 - fd / 14, 0, 1) * 0.8);
   const sky = P.state === 'sky' || (P.state === 'alive' && !P.onGround && P.vel.y < -18);
   sfx.ambient('skydive_wind', sky ? clamp(Math.hypot(P.vel.x, P.vel.y, P.vel.z) / 45, 0.35, 1) : 0);
@@ -3729,6 +3850,7 @@ function update(dt) {
   { const t0 = performance.now(); updateRing(dt); pf('updateRing', t0); }
   camera.getWorldDirection(_lsF); _lsU.set(0, 1, 0).applyQuaternion(camera.quaternion);
   sfx.setListener(camera.position, _lsF, _lsU);
+  followSun(camera.position);
   updateAmbience(dt);
   { const t0 = performance.now(); netTick(dt); pf('netTick', t0); }
   { const t0 = performance.now(); checkWin(); pf('checkWin', t0); }
@@ -4301,6 +4423,13 @@ if (process.env.DZT_TEST) {
     const near = bots.filter((b) => b.state === 'alive').sort((a, b) => a.pos.distanceTo(P.pos) - b.pos.distanceTo(P.pos)).slice(0, 3);
     for (const b of near) { const out = []; b.mesh.g.traverseVisible((o) => { if (o.material && (o.material.transparent || o.material.opacity < 1)) out.push((o.geometry && o.geometry.type) + ':' + (o.geometry && o.geometry.parameters ? JSON.stringify(o.geometry.parameters).slice(0, 60) : '') + ' c=' + (o.material.color && o.material.color.getHexString()) + ' op=' + o.material.opacity + ' parent=' + (o.parent && o.parent.type) + ' xrayVis=' + b.mesh.xray.visible + ' ghostType=' + (b.mesh.ghost && b.mesh.ghost.type) + ' ghostVis=' + (b.mesh.ghost && b.mesh.ghost.visible) + ' parentIsGhost=' + (o.parent === b.mesh.ghost) + ' parentIsXray=' + (o.parent === b.mesh.xray) + ' pvis=' + o.parent.visible); }); console.log('DBG bot ' + b.legend.id + ' phaseT=' + b.phaseT + ' revealT=' + b.revealT + ' now=' + now.toFixed(1) + ' :: ' + out.join(' | ')); }
   }, 6500);
+  if (process.env.DZT_PICK) setTimeout(() => { const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(0, 0.3), camera); const hits = rc.intersectObjects(scene.children, true).filter((h) => !(h.object.geometry && h.object.geometry.parameters && h.object.geometry.parameters.radius > 500)).slice(0, 4); console.log('PICK ' + hits.map((h) => h.object.type + ':' + (h.object.geometry && h.object.geometry.type) + ' d=' + h.distance.toFixed(0) + ' col=' + (h.object.material && h.object.material.color && h.object.material.color.getHexString()) + ' op=' + (h.object.material && h.object.material.opacity) + ' tr=' + (h.object.material && h.object.material.transparent) + ' pos=' + h.object.position.toArray().map((v) => v.toFixed(0)).join(',') + ' sc=' + h.object.scale.toArray().map((v) => v.toFixed(0)).join(',') + ' vis=' + h.object.visible).join(' || ')); }, 3300);
+  if (process.env.DZT_RINGEND) { setTimeout(() => { const out = {}; for (let sd = 1; sd <= 40; sd++) { initRing(sd * 7919); out[ring.endName] = (out[ring.endName] || 0) + 1; } const lp = world.lava[0]; P.pos.set(lp[0], 0.05, lp[1]); P.state = 'alive'; P.onGround = true; P.hp = 100; P.spawnProtect = 0; match.time = 10; const hp0 = P.hp; setTimeout(() => { console.log('RINGEND ' + JSON.stringify(out) + ' lavaHP ' + hp0 + '->' + Math.round(P.hp) + ' spawns=' + world.spawns.length + ' lava=' + world.lava.length); ipcRenderer.send('quit'); }, 2600); }, 1500); return; }
+  if (process.env.DZT_BIGMAP) {
+    setTimeout(() => { openBigMap(); if (process.env.DZT_BIGMAP === 'zoom') { BM.zoom = 3; BM.cx = 0; BM.cz = 240; drawBigMap(); } console.log('BIGMAP open=' + BM.open + ' img=' + !!MAPI.img + ' locs=' + (world.locations || []).length + ' end=' + ring.endName + ' stages=' + ring.stages.map((s2) => Math.round(s2.x) + ',' + Math.round(s2.z) + ',' + s2.r).join(' | ')); }, 2500);
+    setTimeout(() => ipcRenderer.send('quit'), 4500);
+    return;
+  }
   if (process.env.DZT_STRESS) {
     setTimeout(() => {
       const s = world.spawns[0]; P.pos.copy(s); P.vel.set(0, 0, 0); P.state = 'alive'; P.onGround = true; P.spawnProtect = now + 999;

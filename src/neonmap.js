@@ -166,8 +166,13 @@ function build(world) {
   const halos = []; // [x,y,z,color,size]
 
   // ---------------- ground, roads, boundary ----------------
-  world.addBox(0, -1, 0, WB * 2 + 60, 1, WB * 2 + 60, 0x8d8a86, { material: tmat(0x8d8a86, 'asphalt'), cast: false });
-  for (const [x, z, w, d] of [[0, -WB - 1, 2 * WB + 4, 2], [0, WB + 1, 2 * WB + 4, 2], [-WB - 1, 0, 2, 2 * WB + 2], [WB + 1, 0, 2, 2 * WB + 2]]) world.addBox(x, 0, z, w, 260, d, 0, { material: invisible, cast: false });
+  const Island = require('./island');
+  world.island = Island; world.lava = []; world.locations = [];
+  world.addBox(0, -1, 0, Island.EXT * 2 + 120, 1, Island.EXT * 2 + 120, 0x8d8a86, { material: tmat(0x8d8a86, 'asphalt'), cast: false });
+  // boundary: short wall segments just past the irregular shore (the cliffs sit on top of them visually)
+  { const N = 260; for (let i = 0; i < N; i++) { const a0 = i / N * Math.PI * 2, a1 = (i + 1) / N * Math.PI * 2, r0 = Island.radius(a0) + 3, r1 = Island.radius(a1) + 3;
+    const x0 = Math.cos(a0) * r0, z0 = Math.sin(a0) * r0, x1 = Math.cos(a1) * r1, z1 = Math.sin(a1) * r1;
+    world.addBox((x0 + x1) / 2, 0, (z0 + z1) / 2, Math.max(3, Math.abs(x1 - x0) + 2), 260, Math.max(3, Math.abs(z1 - z0) + 2), 0, { material: invisible, cast: false }); } }
   // avenues: dashed centre lines + sidewalks with curbs
   for (let t = -B + 4; t < B - 4; t += 6) { decor(GEO.box, M.line, 0, 0.012, t, 0, 0, 0, 0.18, 0.01, 2.6); decor(GEO.box, M.line, t, 0.012, 0, 0, 0, 0, 2.6, 0.01, 0.18); }
   for (const s of [-1, 1]) for (const [a0, a1] of [[-B + 2, -24], [24, B - 2]]) {
@@ -354,6 +359,15 @@ function build(world) {
   const zoneFx = require('./zones').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, mech, car, signTex, scene, signs, TX, invisible, fires: extraFires, smokes: extraSmoke });
   // culture districts (Neo-Kyoto, Siam Town) + extra city blocks and forest
   require('./quarters').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, signTex, scene, signs, TX, invisible });
+  // the frontier: lava foundry, cinder fields, skyhook, moss spires, glass gardens, crystal field, vine towers, terminal, monorail, shore ruins
+  const frontierFx = require('./frontier').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, signTex, scene, signs, TX, invisible, smokes: extraSmoke });
+  world.half = Island.EXT;
+  // named places of the original map (labels on the big map, ring end points)
+  world.locations.push(
+    { name: 'NEON CITY', x: 0, z: 0, r: 70 }, { name: 'ARCOLOGY', x: 0, z: -165, r: 32 }, { name: 'ALIEN CRATER', x: 165, z: 0, r: 30 },
+    { name: 'JUNGLE RUINS', x: -165, z: 0, r: 34 }, { name: 'DEAD PORT', x: 0, z: 168, r: 34 }, { name: 'NEON MARKET', x: 150, z: -150, r: 28 },
+    { name: 'BROKEN STADIUM', x: -150, z: -150, r: 30 }, { name: 'POWER PLANT', x: 152, z: 140, r: 30 }, { name: 'SCRAP YARD', x: -150, z: 150, r: 28 },
+    { name: 'NEO-KYOTO', x: 84, z: -172, r: 30 }, { name: 'SIAM TOWN', x: 160, z: 76, r: 32 });
   // towering rock cliffs ring the whole arena (visual edge of the world)
   require('./cliffs').build(scene, WB);
 
@@ -406,8 +420,10 @@ function build(world) {
 
   // ---------------- spawn points ----------------
   const L = world.half - 8;
-  for (let i = 0; i < 6000 && world.spawns.length < 440; i++) {
+  const onLava = (x, z) => world.lava.some(([lx, lz, lr]) => Math.hypot(x - lx, z - lz) < lr + 1.5);
+  for (let i = 0; i < 12000 && world.spawns.length < 700; i++) {
     const x = (R() * 2 - 1) * L, z = (R() * 2 - 1) * L;
+    if (!Island.inside(x, z, 12) || onLava(x, z)) continue;
     if (world.isFree(x - 0.6, 0.02, z - 0.6, 1.2, 2.2) && world.isFree(x, 0.02, z, 0.9, 2.2)) world.spawns.push(new V3(x, 0.02, z));
   }
 
@@ -416,7 +432,7 @@ function build(world) {
   return {
     update(dt, cam) {
       T += dt;
-      zoneFx.update(T);
+      zoneFx.update(T); frontierFx.update(T);
       const F = fireGeo.attributes.position;
       for (let s = 0; s < fireSpots.length; s++) {
         const [x, y, z] = fireSpots[s];

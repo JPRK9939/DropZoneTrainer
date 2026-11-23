@@ -7,6 +7,7 @@
 // Deterministic (no Math.random) so every player sees the same cliffs.
 // =====================================================================
 const THREE = require('three');
+const Island = require('./island');
 
 // small deterministic value noise
 function hash(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -19,15 +20,15 @@ function vnoise(x, z) {
 function fbm(x, z, oct = 4) { let s = 0, a = 0.5, f = 1; for (let i = 0; i < oct; i++) { s += a * vnoise(x * f, z * f); f *= 2.03; a *= 0.5; } return s; }
 
 function build(scene, edge = 200) {
-  const OUT = 330, STEP = 4;                       // band from the edge out to OUT, 4 m cells
+  const OUT = Island.EXT + 40, STEP = 5;                       // band from the edge out to OUT, 4 m cells
   const N = Math.round(OUT * 2 / STEP);
   const inner = edge - 6;
   const H = (x, z) => {
     // distance outside the play area (square, softly rounded corners), pushed out a little by noise so
     // the cliff foot never cuts into the playable ground
-    const ax = Math.abs(x), az = Math.abs(z);
-    const sq = Math.pow(Math.pow(ax, 14) + Math.pow(az, 14), 1 / 14);
-    const foot = edge + 2 + fbm(x * 0.03 + 7, z * 0.03) * 6;
+    // distance outside the island shore (irregular outline), pushed out a little by noise
+    const sq = Math.hypot(x, z);
+    const foot = Island.radiusAt(x, z) + 2 + fbm(x * 0.03 + 7, z * 0.03) * 6;
     const d = sq - foot;
     if (d <= 0) return -0.6;
     const peak = 62 + fbm(x * 0.012, z * 0.012 + 3) * 70;        // 62..130 m, varies along the ring
@@ -56,7 +57,7 @@ function build(scene, edge = 200) {
     }
     return [x, y + (y > 3 ? (vnoise(x * 0.2, z * 0.2) - 0.5) * 3 : 0), z];
   };
-  const keep = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > inner;
+  const keep = (x, z) => Math.hypot(x, z) > Island.radiusAt(x, z) - 6;
   const grid = [];
   for (let i = 0; i <= N; i++) { grid.push([]); for (let j = 0; j <= N; j++) grid[i].push(P(i, j)); }
   const tri = (a, b, c) => {
@@ -93,8 +94,8 @@ function build(scene, edge = 200) {
   const COUNT = 140, inst = new THREE.InstancedMesh(bGeo, bMat, COUNT);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
   for (let k = 0; k < COUNT; k++) {
-    const side = k % 4, u = (hash(k, 3) - 0.5) * 2 * (edge - 4), out = edge + 3 + hash(k, 9) * 7;
-    const x = side === 0 ? u : side === 1 ? u : side === 2 ? out : -out, z = side === 0 ? out : side === 1 ? -out : u;
+    const ang = hash(k, 3) * Math.PI * 2, rr = Island.radius(ang) + 3 + hash(k, 9) * 7;
+    const x = Math.cos(ang) * rr, z = Math.sin(ang) * rr;
     const s = 0.8 + hash(k, 5) * 3.2;
     p.set(x, Math.max(0, H(x, z) * 0.3) + s * 0.3, z);
     e.set(hash(k, 1) * 6, hash(k, 2) * 6, hash(k, 4) * 6); q.setFromEuler(e);

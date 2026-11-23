@@ -352,6 +352,9 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
 #timer { font-family: var(--mono); color: var(--muted); }
 
 /* top left: minimap + ring */
+#bigmap { position: fixed; inset: 0; z-index: 14; background: #07090d; cursor: grab; }
+#bigmap canvas { display: block; width: 100%; height: 100%; }
+#bigmapInfo { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 8px 14px; background: rgba(8,12,18,.8); border: 1px solid var(--line-2); font-size: 13px; color: #cfe0ec; white-space: nowrap; }
 #mapbox { position: absolute; top: 34px; left: 18px; width: 176px; }
 #minimap { display: block; width: 176px; height: 176px; border: 1px solid var(--line-2); }
 #mapbox::before, #mapbox::after { content: ''; position: absolute; width: 14px; height: 14px; border: 2px solid var(--accent); }
@@ -474,6 +477,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
     <div class="chip" id="timer">0:00</div>
   </div>
   <div id="mapbox"><canvas id="minimap" width="176" height="176"></canvas><div id="ringInfo"></div></div>
+  <div id="bigmap" style="display:none"><canvas id="bigmapCv"></canvas><div id="bigmapInfo"></div></div>
   <div id="feed"></div>
   <div id="toast"></div>
   <div id="warn" style="display:none">⚠ มีศัตรูกำลังเล็งคุณ</div>
@@ -502,7 +506,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
     <div id="wclass"></div>
     <div><span id="ammo">0</span> <span id="ammoMax"></span></div>
     <div id="inv"></div>
-    <div class="hint"><kbd>G</kbd> ระเบิด · <kbd>4</kbd> ฮีล (ค้าง = เลือก) · <kbd>C</kbd> ดูปืน · <kbd>Tab</kbd> กระเป๋า</div>
+    <div class="hint"><kbd>G</kbd> ระเบิด · <kbd>4</kbd> ฮีล (ค้าง = เลือก) · <kbd>C</kbd> ดูปืน · <kbd>Tab</kbd> กระเป๋า · <kbd>M</kbd> แผนที่</div>
   </div>
   <div id="speed"></div>
   <div id="clickLock">คลิกที่จอเพื่อควบคุม</div>
@@ -655,6 +659,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
         <div class="krow"><span><kbd>3</kbd></span><span>หมัด (30 ดาเมจ)</span></div>
         <div class="krow"><span><kbd>4</kbd></span><span>แตะ = ฮีลอัตโนมัติ · กดค้าง = วงล้อเลือกยา/ชิลด์ (ชี้เมาส์ แล้วปล่อย 4)</span></div>
         <div class="krow"><span><kbd>Tab</kbd> <kbd>I</kbd></span><span>เปิดกระเป๋า</span></div>
+        <div class="krow"><span><kbd>M</kbd></span><span>แผนที่ทั้งเกาะ (ล้อเมาส์ซูม · ลากเลื่อน)</span></div>
         <div class="krow"><span><kbd>Q</kbd> <kbd>Z</kbd></span><span>สกิล Tactical / Ultimate</span></div>
         <div class="krow"><span><kbd>E</kbd></span><span>เก็บของ · ตอนล้มกดค้าง 5 วิ = ชุบตัวเอง</span></div>
         <div class="krow"><span><kbd>Esc</kbd></span><span>หยุดเกม / เมนู</span></div>
