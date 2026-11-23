@@ -80,7 +80,6 @@ Some files are trimmed (shorter loops) for size.
 | sfx/wheel_tick.mp3 | 517465 | https://cdn.pixabay.com/audio/2026/04/24/audio_60460c4817.mp3 |
 | sfx/inspect.mp3 | 104296 | https://cdn.pixabay.com/audio/2022/03/24/audio_9509c4bb10.mp3 |
 | sfx/heal_cell.mp3 | 37395 | https://cdn.pixabay.com/audio/2022/03/10/audio_5822df2e23.mp3 |
-| music/music_victory.mp3 | 144755 | https://cdn.pixabay.com/audio/2023/04/02/audio_35739dee5a.mp3 |
 | music/music_lobby.mp3 | 145077 | https://cdn.pixabay.com/audio/2023/04/03/audio_896d044032.mp3 |
 | music/music_match.mp3 | — | https://cdn.pixabay.com/audio/2026/04/24/audio_98e062babc.mp3 |
 | music/music_final.mp3 | — | https://cdn.pixabay.com/audio/2026/05/02/audio_6f47731cdc.mp3 |
@@ -89,3 +88,10 @@ Some files are trimmed (shorter loops) for size.
 | sfx/ui_select.mp3 | 596258 | https://cdn.pixabay.com/audio/2026/09/02/audio_94fa12a385.mp3 |
 | sfx/ui_notify.mp3 | 562086 | https://cdn.pixabay.com/audio/2026/07/04/audio_8d3c71e14b.mp3 |
 | sfx/stim.mp3 (shared) | 269721 | https://cdn.pixabay.com/audio/2024/11/28/audio_f1a2869ea0.mp3 |
+| music/music_victory.mp3 | 146260 | https://cdn.pixabay.com/audio/2023/04/13/audio_c18d89e292.mp3 |
+| sfx/step_vex.mp3 | 6265 | https://cdn.pixabay.com/audio/2021/08/04/audio_a6da645a3e.mp3 |
+| sfx/step_pulse.mp3 | 397986 | https://cdn.pixabay.com/audio/2025/09/01/audio_7bbe71f4f7.mp3 |
+| sfx/step_blitz.mp3 | 352771 | https://cdn.pixabay.com/audio/2025/06/02/audio_782e49971e.mp3 |
+| sfx/step_bastion.mp3 | 194039 | https://cdn.pixabay.com/audio/2024/03/08/audio_e88143d576.mp3 |
+| sfx/step_phase.mp3 | 31653 | https://cdn.pixabay.com/audio/2022/03/10/audio_1d766d4068.mp3 |
+| sfx/step_mend.mp3 | 268513 | https://cdn.pixabay.com/audio/2024/11/25/audio_00545bb327.mp3 |

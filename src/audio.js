@@ -79,8 +79,14 @@ class Sfx {
     const c = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
     this.master = c.createGain();
     this.master.gain.value = this.vol;
-    const comp = c.createDynamicsCompressor();
-    this.master.connect(comp).connect(c.destination);
+    // master: cut the ear-piercing top end, glue with a soft compressor, then catch peaks with a limiter
+    const shelf = c.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 6500; shelf.gain.value = -5;
+    const presence = c.createBiquadFilter(); presence.type = 'peaking'; presence.frequency.value = 3200; presence.Q.value = 1.1; presence.gain.value = -2.5;
+    const top = c.createBiquadFilter(); top.type = 'lowpass'; top.frequency.value = 15000; top.Q.value = 0.5;
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -20; comp.knee.value = 12; comp.ratio.value = 3.5; comp.attack.value = 0.004; comp.release.value = 0.2;
+    const lim = c.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.1;
+    const out = c.createGain(); out.gain.value = 0.9;
+    this.master.connect(shelf).connect(presence).connect(top).connect(comp).connect(lim).connect(out).connect(c.destination);
     const len = c.sampleRate;
     const buf = c.createBuffer(1, len, c.sampleRate);
     const d = buf.getChannelData(0);
@@ -110,9 +116,15 @@ class Sfx {
         if (def.loop) buf = this._xfade(buf, Math.min(2, buf.duration / 4));
         const ch = buf.getChannelData(0), sr = buf.sampleRate;
         const s0 = Math.floor((def.off || 0) * sr), s1 = def.dur ? Math.min(ch.length, s0 + Math.floor(def.dur * sr)) : ch.length;
-        let pk = 0, ss = 0, n = 0;
-        for (let i = s0; i < s1; i += 2) { const v = Math.abs(ch[i]); if (v > pk) pk = v; ss += v * v; n++; }
-        const g = def.loop ? def.v * 0.12 / Math.max(1e-4, Math.sqrt(ss / Math.max(1, n))) : def.v / Math.max(0.02, pk);
+        let pk = 0, ss = 0, n = 0, ws = 0, wn = 0, st = 0;
+        const W = Math.floor(sr * 0.05);
+        for (let i = s0; i < s1; i++) {
+          const v = ch[i], a = Math.abs(v); if (a > pk) pk = a; ss += v * v; n++;
+          ws += v * v; if (++wn === W) { st = Math.max(st, Math.sqrt(ws / W)); ws = 0; wn = 0; }
+        }
+        if (wn > W / 4) st = Math.max(st, Math.sqrt(ws / wn));
+        const g = def.loop ? def.v * 0.12 / Math.max(1e-4, Math.sqrt(ss / Math.max(1, n)))
+          : Math.min(def.v * 0.3 / Math.max(0.005, st), 0.95 * def.v / Math.max(0.02, pk) * 1.6);
         this.bank[key] = { buf, def, g: Math.min(g, 40) };
       } catch (e) { /* keep synth fallback */ }
     };
@@ -276,11 +288,12 @@ class Sfx {
     }
   }
   // footstep: pos null = yourself
-  step(pos, vol = 0.3, sprint = false) {
+  step(pos, vol = 0.3, sprint = false, legend = null) {
     if (pos) vol *= falloff('step', this.distTo(pos));
     if (vol < 0.01 || !this._ok(pos)) return;
     const bus = this._bus(pos, vol, 0.05);
-    if (this._pb(Math.random() < 0.6 ? 'step' : 'step2', bus, { gain: sprint ? 1.15 : 1 })) return;
+    const lk = legend && this.bank['step_' + legend] ? 'step_' + legend : Math.random() < 0.6 ? 'step' : 'step2';
+    if (this._pb(lk, bus, { gain: sprint ? 1.15 : 1 })) return;
     this._noise(bus, { dur: rnd(0.06, 0.09), freq: rnd(160, 240), q: 0.8, type: 'lowpass', gain: 0.9 });
     this._noise(bus, { dur: rnd(0.025, 0.04), freq: rnd(1800, 2800), q: 1.2, type: 'bandpass', gain: sprint ? 0.32 : 0.2, delay: 0.005 });
     this._tone(bus, { freq: rnd(80, 110), freq2: 45, dur: 0.06, type: 'sine', gain: 0.35 });

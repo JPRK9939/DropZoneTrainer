@@ -218,6 +218,30 @@ function spawnTracer(a, b, color, life = 0.05, w = 0.025) {
   t.mesh.position.copy(a); t.mesh.lookAt(b); t.mesh.scale.set(w, w, len);
   t.mesh.visible = true; t.life = t.max = life; t.mesh.material.opacity = 0.9;
 }
+const trail = { pool: [], i: 0, t: 0 };
+function trailPuff(p, color, size, life, op) {
+  if (!trail.pool.length) for (let k = 0; k < 110; k++) {
+    const m = new THREE.Mesh(G.sphere, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }));
+    m.visible = false; m.frustumCulled = false; scene.add(m); trail.pool.push({ m, life: 0, max: 1, op: 0.5, grow: 1 });
+  }
+  const o = trail.pool[trail.i++ % trail.pool.length];
+  o.m.position.copy(p); o.m.material.color.setHex(color); o.m.scale.setScalar(size);
+  o.life = o.max = life; o.op = op; o.grow = size * 1.6; o.m.visible = true;
+}
+function updateTrail(dt) {
+  for (const o of trail.pool) if (o.m.visible) {
+    o.life -= dt; if (o.life <= 0) { o.m.visible = false; continue; }
+    const k = o.life / o.max, dc = o.m.position.distanceTo(camera.position);
+    o.m.material.opacity = k * o.op * clamp((dc - 2.5) / 6, 0, 1); o.m.scale.addScalar(o.grow * dt);
+  }
+  if (!P || P.state !== 'sky' || !match || P.alt < 1.5) return;
+  if ((trail.t -= dt) > 0) return;
+  trail.t = 0.02;
+  const sp = Math.hypot(P.vel.x, P.vel.y, P.vel.z) || 1;
+  _v2.set(P.pos.x - P.vel.x / sp * 0.6 + rand(-0.15, 0.15), P.pos.y + 0.9 - P.vel.y / sp * 0.6, P.pos.z - P.vel.z / sp * 0.6 + rand(-0.15, 0.15));
+  trailPuff(_v2, 0xb8b4ae, 0.38, 1.2, 0.32);
+  trailPuff(_v2, hexOf(P.legend.color), 0.16, 0.45, 0.9);
+}
 function spawnPuff(p, color = 0xdddddd, size = 0.12, life = 0.25) {
   if (fxList.length > 150) { const o = fxList.shift(); scene.remove(o.m); o.m.material.dispose(); }
   const m = new THREE.Mesh(G.sphere, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
@@ -528,6 +552,8 @@ function randomSpawn(minDist = 0, from = null) {
   return pick(world.spawns).clone();
 }
 function skydiveLocal() {
+  if (!P.mesh) { P.mesh = makeCharMesh({ legend: P.legend.id, paint: hexOf(P.legend.color), accent: 0xe8fbff }); P.mesh.g.visible = false; }
+  P.tpCam = 1;
   const s = randomSpawn();
   P.pos.set(s.x, 190 + rand(0, 40), s.z);
   P.vel.set(0, -10, 0);
@@ -607,6 +633,8 @@ function aliveCount() {
 // Match lifecycle
 // =====================================================================
 function clearMatch() {
+  if (P && P.mesh) { disposeChar(P.mesh); P.mesh = null; }
+  for (const o of trail.pool) o.m.visible = false;
   for (const b of bots) disposeChar(b.mesh);
   bots = [];
   for (const h of humans.values()) disposeChar(h.mesh);
@@ -652,7 +680,7 @@ function startMatch(cfg) {
   $('hud').style.display = 'block';
   buildHudStatic();
   lockPointer();
-  sfx.music('match'); sfx.matchStart();
+  sfx.music(null); sfx.matchStart(); // no music while fighting; the final ring brings a quiet tension track
   toast('กระโดดร่ม! ก้มหน้าเพื่อดิ่งเร็วขึ้น', 3);
 }
 
@@ -804,6 +832,18 @@ function setCamera(dt) {
     const bob = (P.onGround && !P.sliding && P.state === 'alive') ? Math.sin(P.bobT * 2) * 0.025 * Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 7) * (1 - P.ads) : 0;
     camera.position.set(P.pos.x, P.pos.y + P.eyeH - P.landDip + bob, P.pos.z);
     camera.rotation.set(P.pitch, P.yaw, P.sliding ? -0.04 : 0);
+    const tpT = P.state === 'sky' ? clamp(((P.alt || 99) - 5) / 16, 0, 1) : 0;
+    P.tpCam = approach(P.tpCam || 0, tpT, dt * (tpT > (P.tpCam || 0) ? 3 : 1.6));
+    const k = ease(clamp(P.tpCam || 0, 0, 1));
+    if (k > 0.002) {
+      camera.getWorldDirection(_v1);
+      camera.position.addScaledVector(_v1, -7.5 * k);
+      camera.position.y += 1.8 * k;
+    }
+    if (P.mesh) {
+      P.mesh.g.visible = k > 0.06;
+      if (P.mesh.g.visible) poseChar(P, P.mesh, dt, Math.hypot(P.vel.x, P.vel.z), 0, P.state === 'sky' ? 'sky' : 'alive', false);
+    }
   }
   const base = hipVfov();
   const zoom = lerp(1, curW().def.zoom, P.ads);
@@ -946,7 +986,7 @@ function updateMovement(dt) {
   if (P.onGround) {
     const hsp = Math.hypot(P.vel.x, P.vel.z), ph = Math.floor(P.bobT / Math.PI);
     P.bobT += dt * hsp * 0.9;
-    if (Math.floor(P.bobT / Math.PI) !== ph && hsp > 1.5 && !P.sliding && P.state === 'alive') sfx.step(null, P.crouchAmt > 0.5 ? 0.08 : P.sprinting ? 0.34 : 0.22, P.sprinting);
+    if (Math.floor(P.bobT / Math.PI) !== ph && hsp > 1.5 && !P.sliding && P.state === 'alive') sfx.step(null, P.crouchAmt > 0.5 ? 0.08 : P.sprinting ? 0.3 : 0.2, P.sprinting, P.legend.id);
   }
   // separation from other characters
   for (const c of allCombatants()) {
@@ -2332,7 +2372,7 @@ function charSteps(c, dt) {
   const cd = c.pos.distanceTo(camera.position);
   if (cd > 40) return;
   const crouch = (c.crouch || 0) > 0.5 || (c.h && c.h < 1.5);
-  sfx.step(c.pos, crouch ? 0.3 : spd > 6 ? 1 : 0.65, spd > 6);
+  sfx.step(c.pos, crouch ? 0.3 : spd > 6 ? 1 : 0.65, spd > 6, c.legend && c.legend.id);
 }
 function panOf(p) {
   const rel = _v3.copy(p).sub(camera.position);
@@ -3018,6 +3058,20 @@ function initActRig() {
   act.hR = Robots.makeFPHand(1, 2.4, 1.6); act.hL = Robots.makeFPHand(-1, 1.2, 0.8);
   act.hR.g.scale.setScalar(1.3); act.hL.g.scale.setScalar(1.3);
   act.g.add(act.hR.g, act.hL.g); act.g.visible = false; vmScene.add(act.g);
+  // charging dock on the back of the left forearm: every heal plugs into it
+  const D = act.dock = new THREE.Group(); D.position.set(0, 0.026, 0.006); D.scale.setScalar(0.8); act.hL.g.add(D);
+  const FM = Robots.fpMats;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.014, 0.085), FM.dark); D.add(base);
+  const rim = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.008, 0.092), FM.steel); rim.position.y = -0.005; D.add(rim);
+  const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.019, 0.012, 16), FM.steel); sock.position.set(0, 0.011, -0.018); D.add(sock);
+  act.dockMat = new THREE.MeshBasicMaterial({ color: 0x3dd6ff, transparent: true, opacity: 0.35 });
+  const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.014, 16), act.dockMat); hole.position.set(0, 0.012, -0.018); D.add(hole);
+  const track = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.004, 0.044), FM.dark); track.position.set(0, 0.009, 0.02); D.add(track);
+  act.dockBar = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.005, 0.044).translate(0, 0, 0.022), act.dockMat.clone()); act.dockBar.material.opacity = 1;
+  act.dockBar.position.set(0, 0.01, -0.002); D.add(act.dockBar);
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.004, 8, 24).rotateX(Math.PI / 2), act.dockMat); halo.position.set(0, 0.018, -0.018); D.add(halo);
+  act.dockAt = new THREE.Object3D(); act.dockAt.position.set(0, 0.02, -0.018); D.add(act.dockAt); // plug point
+  D.visible = false;
   // grenade aim: dashed arc + landing ring (world space)
   act.aimLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(new Array(120).fill(0).map(() => new V3())), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.35, gapSize: 0.2, transparent: true, opacity: 0.9, depthTest: false }));
   act.aimLine.frustumCulled = false; act.aimLine.visible = false; act.aimLine.renderOrder = 998; scene.add(act.aimLine);
@@ -3034,46 +3088,57 @@ function actItem(kind, key) {
 const ease = (t) => t * t * (3 - 2 * t);
 const seg = (t, a, b) => ease(clamp((t - a) / (b - a), 0, 1));
 // item use animations, t = 0..1 progress
+// Left forearm comes up with its charging dock facing you; the right hand brings the item over and plugs it in.
+//   syringe: stab the needle into the port and press the plunger, pull it out
+//   medkit:  press the kit's connector onto the port while it pumps, then pull away
+//   cell:    slide the cell into the port, it charges and gets absorbed
+//   battery: slam the big battery onto the port, long charge, absorbed
+const HEALFX = {
+  syringe: { col: 0xff4d6a, flash: '#ff6a80', rot: [0.1, 0.25, 1.55], hold: [0.05, 0.07, 0], used: false },
+  medkit: { col: 0xff4d6a, flash: '#ff6a80', rot: [1.15, 0.2, 0.25], hold: [0, 0.09, 0.02], used: false },
+  cell: { col: 0x5cb8ff, flash: '#5cb8ff', rot: [0, 0.2, 0.95], hold: [0.035, 0.06, 0], used: true },
+  battery: { col: 0x3d7dff, flash: '#3d7dff', rot: [0.9, 0.15, 0.3], hold: [0, 0.1, 0.02], used: true },
+};
+const _hd = new V3();
 function healAnim(id, t) {
-  const it = actItem('heal', id);
+  const it = actItem('heal', id), F = HEALFX[id] || HEALFX.cell;
   const hR = act.hR, hL = act.hL;
-  const up = seg(t, 0, 0.18) * (1 - seg(t, 0.88, 1));                  // bring up / put away
-  hL.g.visible = hR.g.visible = true;
-  if (id === 'syringe') {
-    // left forearm presented across the bottom, right hand stabs the syringe in and presses the plunger
-    hL.g.position.set(-0.07, -0.24 + up * 0.06, -0.4); Robots.orientHand(hL.g, [-0.75, -0.3, 0.6], [0.2, 1, 0]);
-    const reach = seg(t, 0.2, 0.42) - seg(t, 0.82, 0.95), press = seg(t, 0.45, 0.78);
-    const x = 0.16 - reach * 0.17, y = -0.3 + up * 0.17 - reach * 0.04, z = -0.36 - reach * 0.03;
-    it.position.set(x, y, z); it.rotation.set(0.2, 0.3, 1.9 - reach * 0.4);
-    it.scale.setScalar(0.42); it.children[1] && (it.children[1].scale.y = 1 - press * 0.85);
-    hR.g.position.set(x + 0.05, y - 0.03, z + 0.04); Robots.orientHand(hR.g, [0.55, -0.55, 0.6], [0.3, 1, 0]);
-  } else if (id === 'medkit') {
-    // both hands lift the case, open-and-apply shake, then close
-    const shake = seg(t, 0.3, 0.8) * Math.sin(t * 60) * 0.012;
-    it.position.set(0 + shake, -0.32 + up * 0.15, -0.42); it.rotation.set(0.35 + seg(t, 0.25, 0.4) * 0.5 - seg(t, 0.8, 0.9) * 0.5, 0.1, shake * 3);
-    it.scale.setScalar(0.42);
-    hL.g.position.set(-0.17 + shake, -0.27 + up * 0.15, -0.4); Robots.orientHand(hL.g, [-0.6, -0.5, 0.6], [1, 0.3, 0]);
-    hR.g.position.set(0.17 + shake, -0.27 + up * 0.15, -0.4); Robots.orientHand(hR.g, [0.6, -0.5, 0.6], [-1, 0.3, 0]);
-  } else if (id === 'cell') {
-    // slot the cell into the left wrist port
-    hL.g.position.set(-0.06, -0.22 + up * 0.05, -0.42); Robots.orientHand(hL.g, [-0.7, -0.35, 0.62], [0, 1, 0]);
-    const ins = seg(t, 0.3, 0.7);
-    it.position.set(0.12 - ins * 0.1, -0.28 + up * 0.13 - ins * 0.02, -0.38); it.rotation.set(0, 0, 1.2 - ins * 0.4);
-    it.scale.setScalar(0.42 * (1 - seg(t, 0.68, 0.75) * 0.9));
-    hR.g.position.set(0.17 - ins * 0.1, -0.31 + up * 0.13 - ins * 0.02, -0.34); Robots.orientHand(hR.g, [0.55, -0.55, 0.6], [0, 1, 0]);
-    if (t > 0.7 && !act.flashed) { act.flashed = true; flashScreen('#5cb8ff'); }
-  } else { // battery
-    // raise with both hands, then slam it into the chest port
-    const slam = seg(t, 0.55, 0.68);
-    it.position.set(0, -0.3 + up * 0.15 - slam * 0.12, -0.42 + slam * 0.22); it.rotation.set(0.15 - slam * 0.4, 0, 0);
-    it.scale.setScalar(0.42 * (1 - seg(t, 0.7, 0.78) * 0.9));
-    hL.g.position.set(-0.13, -0.3 + up * 0.15 - slam * 0.12, -0.42 + slam * 0.22); Robots.orientHand(hL.g, [-0.6, -0.5, 0.6], [1, 0.3, 0]);
-    hR.g.position.set(0.13, -0.3 + up * 0.15 - slam * 0.12, -0.42 + slam * 0.22); Robots.orientHand(hR.g, [0.6, -0.5, 0.6], [-1, 0.3, 0]);
-    if (t > 0.66 && !act.flashed) { act.flashed = true; flashScreen('#3d7dff'); }
-  }
+  hL.g.visible = hR.g.visible = true; act.dock.visible = true;
+  const up = seg(t, 0, 0.16) * (1 - seg(t, 0.9, 1));           // raise / lower both arms
+  const reach = seg(t, 0.14, 0.36);                              // item travels to the dock
+  const plug = seg(t, 0.36, 0.46);                               // pushed in
+  const charge = clamp((t - 0.46) / 0.38, 0, 1);                 // dock fills
+  const out = seg(t, 0.84, 0.94);                                // pull away (syringe / medkit)
+  const slam = id === 'battery' ? Math.sin(seg(t, 0.36, 0.46) * Math.PI) * 0.025 : 0;
+  // left forearm: raised across the screen, dock facing the camera, small wrist turn while charging
+  const lift = up * 0.1 - (1 - up) * 0.12;
+  hL.g.position.set(-0.07 + plug * 0.006, -0.2 + lift - slam, -0.46);
+  Robots.orientHand(hL.g, [-0.35, -0.85, 0.4], [0.15, 0.35, 1 + charge * 0.1]);
+  act.g.updateMatrixWorld(true);
+  act.dockAt.getWorldPosition(_hd); act.g.worldToLocal(_hd);
+  // item: rest position (low right) -> hover over dock -> into dock
+  const hover = 1 - plug, back = F.used ? 0 : out;
+  const rx = 0.2, ry = -0.34 + up * 0.1, rz = -0.42;
+  const tx = _hd.x + F.hold[0] * (hover + back * 2.2), ty = _hd.y + F.hold[1] * (hover + back * 1.6) - slam * 0.5, tz = _hd.z + F.hold[2] * hover;
+  const k = reach * (1 - back * 0.85);
+  it.position.set(rx + (tx - rx) * k, ry + (ty - ry) * k, rz + (tz - rz) * k);
+  it.rotation.set(F.rot[0], F.rot[1], F.rot[2] - (1 - reach) * 0.5);
+  const consumed = F.used ? seg(t, 0.8, 0.88) : 0;
+  it.scale.setScalar(0.3 * (id === 'medkit' ? 0.75 : 1) * (1 - consumed * 0.95));
+  if (id === 'syringe' && it.children[1]) it.children[1].scale.y = 1 - seg(t, 0.48, 0.8) * 0.85;
+  if (id === 'medkit') it.position.x += Math.sin(t * 70) * 0.004 * (charge > 0 && charge < 1 ? 1 : 0);
+  // right hand grips the item (stays with it, then drops back when the item is absorbed)
+  hR.g.position.set(it.position.x + 0.07, it.position.y - 0.04 - consumed * 0.08, it.position.z - 0.01 + consumed * 0.05);
+  Robots.orientHand(hR.g, [0.85, -0.45, 0.28], [0.1, 1, -0.2]);
+  // dock light: idle dim, bright + filling bar while charging, pulse at the moment it connects
+  act.dockMat.color.setHex(F.col); act.dockBar.material.color.setHex(F.col);
+  act.dockMat.opacity = 0.55 + plug * 0.4 + (charge > 0 && charge < 1 ? Math.sin(t * 40) * 0.15 : 0);
+  act.dockBar.scale.z = Math.max(0.02, charge);
+  if (plug > 0.95 && !act.flashed) { act.flashed = true; flashScreen(F.flash); }
 }
 // grenade in hand: idle hold / wind-up while aiming / throw follow-through
 function nadeHoldAnim(kind, dt) {
+  if (act.dock) act.dock.visible = false;
   const it = actItem('nade', kind);
   const hR = act.hR, hL = act.hL;
   hR.g.visible = hL.g.visible = true;
@@ -3204,7 +3269,7 @@ function updateAmbience(dt) {
   sfx.ambient('amb_fire', clamp(1 - fd / 14, 0, 1) * 0.8);
   const sky = P.state === 'sky' || (P.state === 'alive' && !P.onGround && P.vel.y < -18);
   sfx.ambient('skydive_wind', sky ? clamp(Math.hypot(P.vel.x, P.vel.y, P.vel.z) / 45, 0.35, 1) : 0);
-  if ((ambT -= dt) <= 0) { ambT = 0.5; if (ring.idx >= 4 || aliveCount() <= 5) sfx.music('final'); }
+  if ((ambT -= dt) <= 0) { ambT = 0.5; if (ring.idx >= 4 || aliveCount() <= 4) sfx.music('final'); }
 }
 let uiHoverEl = null;
 document.addEventListener('mouseover', (e) => {
@@ -3234,7 +3299,7 @@ function update(dt) {
   { const t0 = performance.now(); updateAbilities(dt); updateNades(dt); fx.update(dt); pf('updateAbilities', t0); }
   { const t0 = performance.now(); updateLootBoxes(dt); pf('updateLootBoxes', t0); }
   { const t0 = performance.now(); updateFloorItems(dt); pf('updateFloorItems', t0); }
-  { const t0 = performance.now(); updateFx(dt); pf('updateFx', t0); }
+  { const t0 = performance.now(); updateFx(dt); updateTrail(dt); pf('updateFx', t0); }
   { const t0 = performance.now(); updateCharVisuals(dt); pf('updateCharVisuals', t0); }
   { const t0 = performance.now(); updateRing(dt); pf('updateRing', t0); }
   camera.getWorldDirection(_lsF); _lsU.set(0, 1, 0).applyQuaternion(camera.quaternion);
@@ -3699,6 +3764,12 @@ if (process.env.DZT_TEST) {
     setTimeout(() => ipcRenderer.send('quit'), 4500);
     return;
   }
+  if (process.env.DZT_SKY) {
+    if (process.env.DZT_SKY === 'dive') setInterval(() => { if (P.state === 'sky') P.pitch = -70 * DEG; }, 20);
+    const t0 = performance.now(); setInterval(() => console.log('SKY t=' + ((performance.now() - t0) / 1000).toFixed(1) + ' state=' + P.state + ' alt=' + (P.alt || 0).toFixed(1) + ' tp=' + (P.tpCam || 0).toFixed(2) + ' mesh=' + (P.mesh && P.mesh.g.visible) + ' trail=' + trail.pool.filter((o) => o.m.visible).length), 500);
+    setTimeout(() => ipcRenderer.send('quit'), +(process.env.DZT_SECS || 14) * 1000);
+    return;
+  }
   if (process.env.DZT_SND) {
     setTimeout(() => {
       const keys = Object.keys(require('./soundbank')).filter((k) => k !== 'MUSIC');
@@ -3793,7 +3864,7 @@ if (process.env.DZT_TEST) {
           setTimeout(() => { console.log('HF release 4 -> heal=' + (P.heal && P.heal.id) + ' wheel=' + wheel.open); }, 1450);
         }
         if (sc === 'wheel') setTimeout(() => { pressed.KeyG = true; keys.KeyG = true; setTimeout(() => { mouse.dx = 60; }, 400); }, 200);
-        if (sc.startsWith('heal-')) setTimeout(() => { startHeal(sc.slice(5)); }, 100);
+        if (sc.startsWith('heal-')) setTimeout(() => { startHeal(sc.slice(5)); if (process.env.DZT_HEALT) setInterval(() => { if (P.heal) P.heal.t = +process.env.DZT_HEALT * P.heal.dur; }, 5); }, 100);
         if (sc === 'flow') {
           setTimeout(() => { pressed.KeyG = true; keys.KeyG = true; }, 200);
           setTimeout(() => { keys.KeyG = false; console.log('FLOW tap G -> equip=' + P.nadeEquip + ' frags=' + P.nades.frag); }, 260);
