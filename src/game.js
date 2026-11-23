@@ -422,19 +422,31 @@ function cyberDetail(id, B, C, CX, T) {
 }
 function opticParts(key) {
   const P = [];
-  const B = (w, h, d, x, y, z, m = 'dark', rx = 0) => P.push(['box', [w, h, d], x, y, z, rx, 0, 0, m]);
+  const B = (w, h, d, x, y, z, m = 'dark', rx = 0, rz = 0) => P.push(['box', [w, h, d], x, y, z, rx, 0, rz, m]);
   const C = (r, len, x, y, z, m = 'dark', r2 = r, open = true) => P.push(['cyl', [r2, r, len, 16, 1, open], x, y, z, HP, 0, 0, m]);
   const CY = (r, len, x, y, z, m = 'dark') => P.push(['cyl', [r, r, len, 10, 1, false], x, y, z, 0, 0, 0, m]);
   const T = (r, tube, x, y, z, m = 'dark') => P.push(['torus', [r, tube, 6, 20], x, y, z, 0, 0, 0, m]);
   const Y = 0.077;
   switch (key) {
-    case 'reddot':
-      B(0.034, 0.012, 0.07, 0, 0.054, -0.15); B(0.006, 0.03, 0.014, 0.026, Y - 0.006, -0.15); B(0.006, 0.03, 0.014, -0.026, Y - 0.006, -0.15);
-      T(0.026, 0.005, 0, Y, -0.15); T(0.021, 0.002, 0, Y, -0.152, 'glow'); B(0.01, 0.01, 0.012, 0, Y - 0.026, -0.14, 'glow');
+    case 'reddot':   // open reflex sight: two posts with red tips, glowing curved window edge, dot floats in the middle
+      B(0.07, 0.014, 0.05, 0, 0.051, -0.15);
+      B(0.1, 0.014, 0.05, 0, 0.051, -0.15);
+      for (const sd of [-1, 1]) {
+        B(0.014, 0.034, 0.044, sd * 0.044, Y - 0.024, -0.15);                       // side cheeks
+        B(0.008, 0.07, 0.012, sd * 0.046, Y + 0.004, -0.15);                        // posts
+        B(0.01, 0.014, 0.013, sd * 0.046, Y + 0.042, -0.15, 'red');                 // red tips
+        B(0.024, 0.005, 0.008, sd * 0.026, Y - 0.017, -0.15, 'cyan', 0, -sd * 0.45);   // curved glow edge (sides)
+      }
+      B(0.03, 0.005, 0.008, 0, Y - 0.023, -0.15, 'cyan');                           // curved glow edge (bottom)
       break;
-    case '2x':
-      B(0.03, 0.016, 0.1, 0, 0.052, -0.14); C(0.022, 0.12, 0, Y, -0.14);
-      T(0.024, 0.004, 0, Y, -0.2, 'acc'); T(0.023, 0.004, 0, Y, -0.08, 'acc');
+    case '2x':       // tall two-prong holo sight with a glowing bar in its base; reticle is projected (HUD)
+      B(0.11, 0.03, 0.06, 0, Y - 0.033, -0.13);
+      B(0.03, 0.01, 0.03, 0, Y - 0.013, -0.13);
+      B(0.084, 0.005, 0.012, 0, Y - 0.017, -0.104, 'cyan');
+      for (const sd of [-1, 1]) {
+        B(0.014, 0.07, 0.016, sd * 0.052, Y + 0.005, -0.13, 'dark', 0, -sd * 0.16);  // prong
+        B(0.014, 0.024, 0.016, sd * 0.045, Y + 0.043, -0.13, 'dark', 0, sd * 0.7);   // hooked tip
+      }
       break;
     case '4x':
       B(0.03, 0.016, 0.12, 0, 0.05, -0.14); C(0.022, 0.18, 0, Y, -0.13); C(0.022, 0.05, 0, Y, -0.245, 'dark', 0.032); T(0.032, 0.004, 0, Y, -0.27, 'acc');
@@ -457,8 +469,11 @@ function setOptic(w, key) {
   w.optic = key || null;
   const m = w.model;
   if (m.opticG) { m.group.remove(m.opticG); m.opticG = null; }
+  for (const o of m.group.userData.sight || []) o.visible = !key;
   if (key) {
     const g = new THREE.Group();
+    m.mats.red = m.mats.red || new THREE.MeshBasicMaterial({ color: 0xff3030 });
+    m.mats.cyan = m.mats.cyan || new THREE.MeshBasicMaterial({ color: 0x8ff8ff });
     for (const [kind, a, x, y, z, rx, ry, rz, mm] of opticParts(key)) { const o = new THREE.Mesh(partGeo(kind, a), m.mats[mm] || m.mats.dark); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); }
     m.group.add(g); m.opticG = g;
   }
@@ -527,6 +542,7 @@ function buildGunModel(def) {
   const spec = gunParts(def.id);
   for (const [kind, a, x, y, z, rx, ry, rz, m] of spec.parts) {
     const o = new THREE.Mesh(partGeo(kind, a), mats[m]); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o);
+    if (kind === 'torus' && Math.abs(y - 0.075) < 0.012) (g.userData.sight = g.userData.sight || []).push(o);   // built-in sight ring
   }
   // right hand wraps the grip (fingers curl around it), left hand supports the handguard
   // forearms aimed like a real FPS: right arm to the bottom-right corner, left arm to the bottom-left
@@ -2035,7 +2051,7 @@ function buildIcons() {
   for (const k of Object.keys(ITEMS)) shot('heal:' + k, Items.itemMesh('heal', k, 1));
   for (const k of Object.keys(NADES)) shot('nade:' + k, Items.itemMesh('nade', k, 1));
   for (const k of Object.keys(SHIELD_COLORS)) shot('armor:' + k, Items.itemMesh('armor', +k, 1));
-  for (const k of Object.keys(OPTICS)) { const g = new THREE.Group(), mm = { dark: new THREE.MeshLambertMaterial({ color: 0x2a2d33 }), acc: new THREE.MeshLambertMaterial({ color: OPTICS[k].color, emissive: OPTICS[k].color, emissiveIntensity: 0.4 }), glow: new THREE.MeshBasicMaterial({ color: OPTICS[k].color }) }; for (const [kind, a, x, y, z, rx, ry, rz, m] of opticParts(k)) { const o = new THREE.Mesh(partGeo(kind, a), mm[m] || mm.dark); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); } shot('optic:' + k, g, k !== 'reddot'); }
+  for (const k of Object.keys(OPTICS)) { const g = new THREE.Group(), mm = { dark: new THREE.MeshLambertMaterial({ color: 0x2a2d33 }), acc: new THREE.MeshLambertMaterial({ color: OPTICS[k].color, emissive: OPTICS[k].color, emissiveIntensity: 0.4 }), glow: new THREE.MeshBasicMaterial({ color: OPTICS[k].color }), red: new THREE.MeshBasicMaterial({ color: 0xff3030 }), cyan: new THREE.MeshBasicMaterial({ color: 0x8ff8ff }) }; for (const [kind, a, x, y, z, rx, ry, rz, m] of opticParts(k)) { const o = new THREE.Mesh(partGeo(kind, a), mm[m] || mm.dark); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); } shot('optic:' + k, g, k === '4x' || k === '8x'); }
   r.dispose(); r.forceContextLoss();
 }
 const ico = (k) => (ICONS && ICONS[k]) ? '<img class="bico" draggable="false" src="' + ICONS[k] + '">' : '';
@@ -3360,10 +3376,12 @@ function updateHUD(dt) {
   const showLines = P.state === 'alive' && P.ads < 0.6 && !P.sprinting && !P.heal;
   xh.classList.toggle('lines', showLines);
   show('crosshair', P.state === 'alive');
-  const wz = weaponZoom(w), scoped = wz >= 2 && P.ads > 0.85 && P.state === 'alive';
+  const fullScope = w.optic === '4x' || w.optic === '8x';
+  const scoped = fullScope && P.ads > 0.85 && P.state === 'alive';
   show('scope', scoped);
-  if (scoped) { $('scope').classList.toggle('lite', wz < 3); $('scope').classList.toggle('x8', wz >= 6); }
+  if (scoped) { $('scope').classList.remove('lite'); $('scope').classList.toggle('x8', w.optic === '8x'); }
   show('reddot', w.optic === 'reddot' && P.ads > 0.75 && P.state === 'alive');
+  show('holo2x', w.optic === '2x' && P.ads > 0.75 && P.state === 'alive');
   // vitals
   const knocked = P.state === 'knocked';
   setW('shieldFill', P.shieldMax > 0 ? P.shield / P.shieldMax : 0);
@@ -3585,7 +3603,7 @@ function updateViewmodel(dt) {
   }
   for (const x of P.weapons) if (x) x.model.group.visible = false;
   P.fists.model.group.visible = false;
-  const hidden = P.state !== 'alive' || P.phaseT > 0 || (weaponZoom(w) >= 2 && P.ads > 0.85);
+  const hidden = P.state !== 'alive' || P.phaseT > 0 || ((w.optic === '4x' || w.optic === '8x') && P.ads > 0.85);
   m.group.visible = !hidden;
   if (w.flashT > 0) { w.flashT -= dt; if (w.flashT <= 0) m.flash.visible = false; }
   if (hidden) return;
@@ -4383,7 +4401,7 @@ if (process.env.DZT_TEST) {
     setTimeout(() => {
       let err = null;
       try { for (const k of ['pistol', 'smg', 'ar', 'lmg', 'dmr', 'sg', 'sniper']) { sfx.shot(k, 0.5, new V3(P.pos.x + 10, P.pos.y, P.pos.z)); sfx.budget = 0; sfx.b3 = 0; } sfx.step(new V3(P.pos.x - 5, P.pos.y, P.pos.z), 0.5, true); sfx.step(null, 0.3); } catch (e) { err = e.stack; }
-      console.log('GUN ' + process.env.DZT_GUN + ' ads=' + P.ads.toFixed(2) + ' scope=' + $('scope').style.display + ' cls=' + $('scope').className + ' vmVisible=' + curW().model.group.visible + ' parts=' + curW().model.group.children.length + ' audio=' + (sfx.ctx && sfx.ctx.state) + ' audioErr=' + err + ' floorGunVerts=' + floorGunGeo(process.env.DZT_GUN).attributes.position.count);
+      console.log('GUN ' + process.env.DZT_GUN + ' optic=' + curW().optic + ' fov=' + camera.fov.toFixed(1) + ' ads=' + P.ads.toFixed(2) + ' scope=' + $('scope').style.display + ' cls=' + $('scope').className + ' vmVisible=' + curW().model.group.visible + ' parts=' + curW().model.group.children.length + ' audio=' + (sfx.ctx && sfx.ctx.state) + ' audioErr=' + err + ' floorGunVerts=' + floorGunGeo(process.env.DZT_GUN).attributes.position.count);
     }, 2600);
     setTimeout(() => ipcRenderer.send('quit'), 3600);
     return;

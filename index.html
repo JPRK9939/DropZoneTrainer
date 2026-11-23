@@ -309,6 +309,10 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
 #scope { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 0, transparent 34vh, #000 34.2vh); }
 #scope::before, #scope::after { content: ''; position: absolute; background: #000; }
 #scope::before { left: 50%; top: 16vh; bottom: 16vh; width: 1px; } #scope::after { top: 50%; left: calc(50% - 34vh); right: calc(50% - 34vh); height: 1px; }
+#holo2x { position: absolute; left: 50%; top: 50%; width: 0; height: 0; filter: drop-shadow(0 0 3px rgba(255,40,40,.9)); }
+#holo2x .chev { position: absolute; left: -7px; top: -1px; width: 10px; height: 10px; border-left: 2px solid #ff3a3a; border-top: 2px solid #ff3a3a; transform: rotate(45deg); transform-origin: 0 0; left: 0; }
+#holo2x .t1, #holo2x .t2, #holo2x .t3 { position: absolute; height: 2px; background: #ff3a3a; }
+#holo2x .t1 { left: -6px; width: 12px; top: 14px; } #holo2x .t2 { left: -4px; width: 8px; top: 22px; } #holo2x .t3 { left: -2px; width: 4px; top: 30px; }
 #reddot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #ff3a3a; box-shadow: 0 0 6px 2px rgba(255,40,40,.75); }
 #scope.x8 { background: radial-gradient(circle at center, transparent 0, transparent 40vh, #000 40.2vh); }
 #scope.x8::before { top: 10vh; bottom: 10vh; width: 2px; margin-left: -1px; background: linear-gradient(#000 0 40%, transparent 40% 49.4%, #000 49.4% 50.6%, transparent 50.6% 60%, #000 60%); }
@@ -458,6 +462,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
   <div id="flash"></div>
   <div id="scope" style="display:none"></div>
   <div id="reddot" style="display:none"></div>
+  <div id="holo2x" style="display:none"><i class="chev"></i><i class="t1"></i><i class="t2"></i><i class="t3"></i></div>
   <div id="crosshair" class="lines"><i class="d"></i><i class="l"></i><i class="r"></i><i class="t"></i><i class="b"></i></div>
   <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
   <div id="indicators"></div>

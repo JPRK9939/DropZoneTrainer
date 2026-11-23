@@ -99,9 +99,9 @@ const SHIELD_COLORS = { 50: '#e8e8e8', 75: '#3aa0ff', 100: '#b05cff', 125: '#ff4
 
 // gun optics (attachments): looted from the floor, dragged onto guns in the bag. 8x fits snipers only.
 const OPTICS = {
-  reddot: { name: 'Red Dot', short: 'RD', zoom: 1.45, color: '#ff4a4a' },
-  '2x': { name: '2x Scope', short: '2x', zoom: 2.0, color: '#4ad0ff' },
-  '4x': { name: '4x Scope', short: '4x', zoom: 4.0, color: '#b06bff' },
-  '8x': { name: '8x Sniper Scope', short: '8x', zoom: 8.0, color: '#ffd24a', only: ['kestrel'] },
+  reddot: { name: 'Red Dot', short: 'RD', zoom: 1.25, color: '#ff4a4a' },               // 1x (open sight)
+  '2x': { name: '2x Holo Sight', short: '2x', zoom: 2.5, color: '#4ad0ff' },          // 2x the red dot
+  '4x': { name: '4x Scope', short: '4x', zoom: 5.0, color: '#b06bff' },               // 4x
+  '8x': { name: '8x Sniper Scope', short: '8x', zoom: 10.0, color: '#ffd24a', only: ['kestrel'] },   // 8x
 };
 module.exports = { OPTICS, AMMO, ARMOR_NAMES, WEAPONS, LEGENDS, DIFFS, BOT_GUNS, ITEMS, SHIELD_COLORS, recoilKick };
