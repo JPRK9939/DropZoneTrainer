@@ -368,6 +368,10 @@ function build(world) {
     { name: 'JUNGLE RUINS', x: -165, z: 0, r: 34 }, { name: 'DEAD PORT', x: 0, z: 168, r: 34 }, { name: 'NEON MARKET', x: 150, z: -150, r: 28 },
     { name: 'BROKEN STADIUM', x: -150, z: -150, r: 30 }, { name: 'POWER PLANT', x: 152, z: 140, r: 30 }, { name: 'SCRAP YARD', x: -150, z: 150, r: 28 },
     { name: 'NEO-KYOTO', x: 84, z: -172, r: 30 }, { name: 'SIAM TOWN', x: 160, z: 76, r: 32 });
+  // twice the built-up area: settlements + cover everywhere, then ziplines (building lifts + jump towers)
+  const fill = require('./filler').build({ world, box, decor, M, GEO, R, rand, pick, car, invisible, TX });
+  const zipFx = require('./ziplines').build({ world, box, decor, M, GEO, halos, R, rand, scene, signTex, invisible, TX });
+  console.log('MAPGEN clusters=' + fill.clusters + ' cover=' + fill.singles + ' lifts=' + zipFx.lifts + ' towers=' + zipFx.towers + ' buildings=' + (world.buildings || []).length + ' boxes=' + world.boxes.length);
   // towering rock cliffs ring the whole arena (visual edge of the world)
   require('./cliffs').build(scene, WB);
 
@@ -432,7 +436,7 @@ function build(world) {
   return {
     update(dt, cam) {
       T += dt;
-      zoneFx.update(T); frontierFx.update(T);
+      zoneFx.update(T); frontierFx.update(T); zipFx.update(T);
       const F = fireGeo.attributes.position;
       for (let s = 0; s < fireSpots.length; s++) {
         const [x, y, z] = fireSpots[s];

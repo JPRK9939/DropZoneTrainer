@@ -89,7 +89,7 @@ function build(ctx) {
       if (Math.abs(Math.sin(a)) < 0.2 && Math.cos(a) < 0) continue;      // west entrance gap
       const s = rand(1.6, 3.2);
       decor(GEO.blob, Z.alienRock, x, s * 0.4, z, R(), R() * 6, R(), s * 1.3, s * 0.8, s);
-      collider(x, 0, z, s * 1.6, s * 0.9, s * 1.6);
+      C.circle(x, z, s * 1.2, s * 0.9);
     }
     // glowing pool + veins radiating out
     decor(GEO.cyl, Z.pool, cx, 0.03, cz, 0, 0, 0, 9, 0.02, 9);

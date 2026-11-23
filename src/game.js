@@ -963,8 +963,12 @@ function updatePlayer(dt) {
   if (P.state === 'alive' && !champ) {
     if (pressed.KeyQ) useTac();
     if (pressed.KeyZ) useUlt();
-    if (pressed.KeyE) tryPickup();
+    if (pressed.KeyE) {
+      const zn = zipNear(), it = nearestFloorItem();
+      if (zn && (!it || Math.hypot(it.pos.x - P.pos.x, it.pos.z - P.pos.z) > 1.2)) startZip(zn); else tryPickup();
+    }
   }
+  if (P.zip && P.state !== 'alive') P.zip = null;
   if (champ && !match.over) {
     const c = match.champ, before = Math.ceil(c.left);
     c.left -= dt;
@@ -972,7 +976,7 @@ function updatePlayer(dt) {
     if (n !== before) $('cbCount').textContent = n;
     if (c.left <= 0 || pressed.Enter || pressed.NumpadEnter) showChampResults();
   }
-  updateMovement(dt);
+  if (P.zip) updateZip(dt); else updateMovement(dt);
   if (pressed.KeyC) startInspect();
   if (P.nadeCd > 0) P.nadeCd -= dt;
   if (P.throwT > 0) P.throwT -= dt;
@@ -1255,7 +1259,8 @@ const _v1 = new V3(), _v2 = new V3(), _v3 = new V3();
 function currentSpread() {
   const d = curW().def;
   let s = lerp(d.hip, d.ads, P.ads);
-  if (!P.onGround) s *= 1.6;
+  if (P.zip) s *= 3.2;                       // shooting while hanging on a zipline: wild
+  else if (!P.onGround) s *= 1.6;
   else if (Math.hypot(P.vel.x, P.vel.z) > 5 && P.ads < 0.5) s *= 1.25;
   return s;
 }
@@ -1762,6 +1767,46 @@ function itemLabel(it) {
   if (it.kind === 'nade') return NADES[it.key].name + ' ×' + it.n + '  (G = ถือ · ค้าง G = เลือก)';
   if (it.kind === 'optic') return OPTICS[it.key].name + (OPTICS[it.key].only ? '  (สไนเปอร์เท่านั้น)' : '');
   return ARMOR_NAMES[it.key];
+}
+// ---------------- ziplines: building lifts + jump towers ----------------
+// E at the bottom rides up (lift: onto the roof, tower: launched into the sky). E on a roof by a lift rides down.
+// While riding: you can look and shoot (very inaccurate); Space = jump off from that height, Ctrl = let go and drop.
+function zipNear() {
+  if (!world.ziplines || !P || P.state !== 'alive' || P.zip) return null;
+  let best = null, bd = 2.4;
+  for (const L of world.ziplines) {
+    const db = Math.hypot(P.pos.x - L.a[0], P.pos.z - L.a[2]);
+    if (db < bd && Math.abs(P.pos.y - L.a[1]) < 2.2) { bd = db; best = { L, up: true }; }
+    if (L.kind === 'lift') { const de = Math.hypot(P.pos.x - L.exit[0], P.pos.z - L.exit[2]); if (de < bd && Math.abs(P.pos.y - L.exit[1]) < 1.5) { bd = de; best = { L, up: false }; } }
+  }
+  return best;
+}
+function startZip(z) {
+  const L = z.L;
+  P.zip = { L, u: z.up ? 0 : 1, dir: z.up ? 1 : -1, speed: L.kind === 'tower' ? 24 : 9, len: L.b[1] - L.a[1] };
+  P.vel.set(0, 0, 0); P.sliding = false; P.heal = null; P.inspectT = 0;
+  sfx.grapple();
+}
+function updateZip(dt) {
+  const z = P.zip, L = z.L;
+  const cableY = L.a[1] + (L.b[1] - L.a[1]) * clamp(z.u, 0, 1);
+  if (pressed.Space) {                         // jump off from where you are (with a hop)
+    P.zip = null; P.vel.set(-Math.sin(P.yaw) * 4, 6.5, -Math.cos(P.yaw) * 4); sfx.jump(); return;
+  }
+  if (pressed.ControlLeft || pressed.ControlRight) {   // let go: just drop, no hop
+    P.zip = null; P.vel.set(-Math.sin(P.yaw) * 1.2, -1, -Math.cos(P.yaw) * 1.2); return;
+  }
+  z.u += z.dir * z.speed * dt / z.len;
+  P.pos.set(L.a[0], Math.max(L.a[1] + 0.05, cableY - 2.0), L.a[2]);
+  P.vel.set(0, 0, 0); P.onGround = false;
+  if (z.dir > 0 && z.u >= 1) {
+    P.zip = null;
+    if (L.kind === 'tower') {                  // launch: up into the air, then normal skydive / glide controls
+      P.pos.set(L.exit[0], L.exit[1], L.exit[2]);
+      P.state = 'sky'; P.vel.set(-Math.sin(P.yaw) * 6, 46, -Math.cos(P.yaw) * 6); P.skyK = 0;
+      sfx.padLaunch(); boomShake(P.pos, 0.35); toast('ดีดตัว! กด W พุ่งไปทางที่มอง · ไม่กด = ลอยร่อนช้าๆ', 3);
+    } else { P.pos.set(L.exit[0], L.exit[1], L.exit[2]); P.vel.set(0, 0, 0); sfx.land(null, 0.6); }
+  } else if (z.dir < 0 && z.u <= 0) { P.zip = null; P.pos.set(L.a[0], L.a[1] + 0.05, L.a[2]); sfx.land(null, 0.6); }
 }
 function nearestFloorItem() {
   eyePos(_eye); camFwd(_fd);
@@ -3278,8 +3323,13 @@ function drawBigMap() {
   const cv = $('bigmapCv'), W = cv.width = innerWidth, H = cv.height = innerHeight, g = cv.getContext('2d');
   const base = Math.min(W, H) * 0.92 / (2 * MAPI.ext), sc = base * BM.zoom;             // px per metre
   const X = (x) => W / 2 + (x - BM.cx) * sc, Y = (z) => H / 2 + (z - BM.cz) * sc;
-  g.fillStyle = '#07090d'; g.fillRect(0, 0, W, H);
-  g.imageSmoothingEnabled = true; g.drawImage(MAPI.img, X(-MAPI.ext), Y(-MAPI.ext), 2 * MAPI.ext * sc, 2 * MAPI.ext * sc);
+  g.clearRect(0, 0, W, H);
+  // map panel: opaque square in the middle (clipped), everything outside it shows the game through 50% black
+  const mx = X(-MAPI.ext), my = Y(-MAPI.ext), ms = 2 * MAPI.ext * sc;
+  const px0 = Math.max(0, (W - Math.min(W, H) * 0.92) / 2), py0 = Math.max(0, (H - Math.min(W, H) * 0.92) / 2), pw = Math.min(W, H) * 0.92;
+  g.save(); g.beginPath(); g.rect(px0, py0, pw, pw); g.clip();
+  g.fillStyle = '#07090d'; g.fillRect(px0, py0, pw, pw);
+  g.imageSmoothingEnabled = true; g.drawImage(MAPI.img, mx, my, ms, ms);
   // rings: storm tint outside, current (red), next (white dashed)
   g.save(); g.fillStyle = 'rgba(255,60,90,0.18)'; g.beginPath(); g.rect(0, 0, W, H); g.arc(X(ring.cx), Y(ring.cz), Math.max(0, ring.r) * sc, 0, Math.PI * 2, true); g.fill('evenodd'); g.restore();
   g.lineWidth = 2.5; g.strokeStyle = '#ff4060'; g.beginPath(); g.arc(X(ring.cx), Y(ring.cz), Math.max(0.5, ring.r) * sc, 0, Math.PI * 2); g.stroke();
@@ -3287,6 +3337,9 @@ function drawBigMap() {
   // place names (bigger when zoomed in)
   g.textAlign = 'center'; g.textBaseline = 'middle';
   const fs2 = Math.round(clamp(11 + BM.zoom * 2.5, 12, 26));
+  // jump towers (red diamonds)
+  g.fillStyle = '#ff3a3a'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
+  for (const z of world.ziplines || []) if (z.kind === 'tower') { const x = X(z.a[0]), y = Y(z.a[2]); g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 5, y); g.lineTo(x, y + 6); g.lineTo(x - 5, y); g.closePath(); g.fill(); g.stroke(); }
   for (const l of world.locations || []) {
     const x = X(l.x), y = Y(l.z);
     g.font = '700 ' + fs2 + 'px Bahnschrift, Segoe UI, sans-serif';
@@ -3300,6 +3353,8 @@ function drawBigMap() {
     g.save(); g.translate(x, y); g.rotate(-P.yaw + Math.PI); g.fillStyle = '#ffd23a'; g.strokeStyle = '#000'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(0, 11); g.lineTo(7, -7); g.lineTo(-7, -7); g.closePath(); g.stroke(); g.fill(); g.restore();
   }
+  g.restore();
+  g.strokeStyle = 'rgba(53,232,255,0.6)'; g.lineWidth = 2; g.strokeRect(px0 + 1, py0 + 1, pw - 2, pw - 2);
   const here = P ? nearestPlace(P.pos.x, P.pos.z) : null;
   $('bigmapInfo').textContent = (here ? 'คุณอยู่ที่ ' + here.name + ' · ' : '') + 'วงสุดท้าย: ' + (ring.phase === 'closed' || ring.idx >= 4 ? (ring.endName || '?') : '???') + ' · ล้อเมาส์ = ซูม · ลาก = เลื่อน · M / Esc = ปิด';
 }
@@ -3564,7 +3619,12 @@ function updateHUD(dt) {
   // prompt
   let pr = '';
   if (knocked) pr = P.selfRevUsed ? `ใช้สิทธิ์ชุบตัวแล้ว — หมดเลือดใน ${Math.ceil(P.bleed)} วิ` : `[กด E ค้าง] ชุบตัวเอง (5 วิ) — หมดเลือดใน ${Math.ceil(P.bleed)} วิ`;
-  else if (P.state === 'alive') { const it = nearestFloorItem(); if (it) pr = '[E] เก็บ ' + itemLabel(it); }
+  else if (P.state === 'alive' && P.zip) pr = '[Space] กระโดดออก · [Ctrl] ปล่อยมือ · ยิงได้แต่ไม่แม่น';
+  else if (P.state === 'alive') {
+    const it = nearestFloorItem(), zn = zipNear();
+    if (zn && (!it || Math.hypot(it.pos.x - P.pos.x, it.pos.z - P.pos.z) > 1.2)) pr = zn.L.kind === 'tower' ? '[E] ขึ้น JUMP TOWER — ดีดตัวขึ้นฟ้าบินไปเมืองอื่น' : zn.up ? '[E] โหนสลิงขึ้นดาดฟ้า' : '[E] โหนสลิงลงพื้น';
+    else if (it) pr = '[E] เก็บ ' + itemLabel(it);
+  }
   setT('prompt', pr); show('prompt', !!pr);
   // overlays
   $('knockOverlay').style.opacity = knocked ? 1 : 0;
@@ -4425,6 +4485,22 @@ if (process.env.DZT_TEST) {
   }, 6500);
   if (process.env.DZT_PICK) setTimeout(() => { const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(0, 0.3), camera); const hits = rc.intersectObjects(scene.children, true).filter((h) => !(h.object.geometry && h.object.geometry.parameters && h.object.geometry.parameters.radius > 500)).slice(0, 4); console.log('PICK ' + hits.map((h) => h.object.type + ':' + (h.object.geometry && h.object.geometry.type) + ' d=' + h.distance.toFixed(0) + ' col=' + (h.object.material && h.object.material.color && h.object.material.color.getHexString()) + ' op=' + (h.object.material && h.object.material.opacity) + ' tr=' + (h.object.material && h.object.material.transparent) + ' pos=' + h.object.position.toArray().map((v) => v.toFixed(0)).join(',') + ' sc=' + h.object.scale.toArray().map((v) => v.toFixed(0)).join(',') + ' vis=' + h.object.visible).join(' || ')); }, 3300);
   if (process.env.DZT_RINGEND) { setTimeout(() => { const out = {}; for (let sd = 1; sd <= 40; sd++) { initRing(sd * 7919); out[ring.endName] = (out[ring.endName] || 0) + 1; } const lp = world.lava[0]; P.pos.set(lp[0], 0.05, lp[1]); P.state = 'alive'; P.onGround = true; P.hp = 100; P.spawnProtect = 0; match.time = 10; const hp0 = P.hp; setTimeout(() => { console.log('RINGEND ' + JSON.stringify(out) + ' lavaHP ' + hp0 + '->' + Math.round(P.hp) + ' spawns=' + world.spawns.length + ' lava=' + world.lava.length); ipcRenderer.send('quit'); }, 2600); }, 1500); return; }
+  if (process.env.DZT_ZIP) {
+    setTimeout(() => {
+      if (process.env.DZT_ZIPVIEW) { const L = world.ziplines.find((l) => l.kind === process.env.DZT_ZIPVIEW); P.state = 'alive'; P.spawnProtect = now + 99; P.hp = 100; for (const b of bots) b.pos.set(0, -300, 0); P.pos.set(L.a[0] + 9, world.groundY(L.a[0] + 9, L.a[2] + 9, 200) + 0.02, L.a[2] + 9); P.yaw = Math.atan2(9, 9); P.pitch = L.kind === 'tower' ? 0.55 : 0.25; P.vel.set(0, 0, 0); console.log('ZIPVIEW ' + L.a.map(Math.round)); return; }
+      const lift = world.ziplines.find((l) => l.kind === 'lift'), tower = world.ziplines.find((l) => l.kind === 'tower');
+      P.state = 'alive'; P.onGround = true; P.spawnProtect = now + 99; P.pos.set(lift.a[0], 0.05, lift.a[2] + 0.3);
+      const zn = zipNear(); console.log('ZIP lift@' + lift.a.map(Math.round) + ' tower@' + tower.a.map(Math.round) + ' near=' + (zn && zn.L.kind) + ' up=' + (zn && zn.up)); startZip(zn);
+      setTimeout(() => { console.log('ZIP lift done zip=' + !!P.zip + ' y=' + P.pos.y.toFixed(1) + ' roof=' + lift.exit[1].toFixed(1) + ' onGround=' + P.onGround);
+        P.pos.set(tower.a[0], 0.6, tower.a[2]); P.onGround = true; startZip(zipNear());
+        setTimeout(() => { console.log('ZIP mid y=' + P.pos.y.toFixed(1)); pressed.ControlLeft = true; }, 1500);
+        setTimeout(() => { console.log('ZIP dropped zip=' + !!P.zip + ' vy=' + P.vel.y.toFixed(1)); P.pos.set(tower.a[0], 0.6, tower.a[2]); P.onGround = true; P.state = 'alive'; startZip(zipNear()); }, 1700);
+        setTimeout(() => console.log('ZIP tower launched state=' + P.state + ' y=' + P.pos.y.toFixed(1) + ' vy=' + P.vel.y.toFixed(1) + ' place=' + tower.place), 5200);
+        setTimeout(() => ipcRenderer.send('quit'), 5600);
+      }, 1800);
+    }, 1500);
+    return;
+  }
   if (process.env.DZT_BIGMAP) {
     setTimeout(() => { openBigMap(); if (process.env.DZT_BIGMAP === 'zoom') { BM.zoom = 3; BM.cx = 0; BM.cz = 240; drawBigMap(); } console.log('BIGMAP open=' + BM.open + ' img=' + !!MAPI.img + ' locs=' + (world.locations || []).length + ' end=' + ring.endName + ' stages=' + ring.stages.map((s2) => Math.round(s2.x) + ',' + Math.round(s2.z) + ',' + s2.r).join(' | ')); }, 2500);
     setTimeout(() => ipcRenderer.send('quit'), 4500);

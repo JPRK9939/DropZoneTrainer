@@ -73,6 +73,7 @@ function build(ctx) {
     const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, len = Math.hypot(dx, dy, dz);
     const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize()));
     decor(GEO.cyl, mat, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, e.x, e.y, e.z, r, len, r);
+    if (r > 0.5) C.obb((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, e.x, e.y, e.z, r * 2, len, r * 2, Math.max(1, Math.ceil(len / 2)));   // big pipes are solid
   };
   const spire = (x, z, h, r, mossy = true) => {
     // stacked, offset blobs = a jagged rock needle; moss on the upper ledges
@@ -81,7 +82,7 @@ function build(ctx) {
       const sh = h / 6;
       decor(GEO.blob, i % 2 ? F.rock : F.rockD, x + rand(-0.4, 0.4) * rr * 0.4, y + sh * 0.6, z + rand(-0.4, 0.4) * rr * 0.4, rand(-0.2, 0.2), R() * 6, rand(-0.2, 0.2), rr, sh * 0.85, rr * rand(0.8, 1.1));
       if (mossy && i >= 2) decor(GEO.blob, F.moss, x + rand(-0.3, 0.3) * rr, y + sh * 1.05, z + rand(-0.3, 0.3) * rr, 0, R() * 6, 0, rr * 0.75, sh * 0.15, rr * 0.7);
-      if (i < 3) C.circle(x, z, rr * 0.85, sh + 0.1, y);
+      C.circle(x, z, rr * 1.0, sh + 0.1, y);
       y += sh; rr *= 0.78;
     }
   };
@@ -92,7 +93,7 @@ function build(ctx) {
       const t = k / (turns * 10), a = t * turns * Math.PI * 2, y = t * H;
       const px = x + Math.cos(a) * (w / 2 + 0.6), pz = z + Math.sin(a) * (d / 2 + 0.6);
       decor(GEO.cyl6, F.vine, px, y, pz, 0.25, -a, 0.5, 0.55, 2.6, 0.55);
-      if (k % 4 === 0) decor(GEO.blob, F.leaf, px, y + 0.6, pz, 0, R() * 6, 0, rand(1.2, 2.2), rand(0.6, 1), rand(1.2, 2.2));
+      if (k % 4 === 0) decor(GEO.blob, F.leaf, px, y + 0.6, pz, 0, R() * 6, 0, rand(0.8, 1.2), rand(0.45, 0.7), rand(0.8, 1.2));   // leaves hug the wall
       if (k % 5 === 0) decor(GEO.box, M.vine, px, y - 2.5, pz, 0, 0, 0, 0.14, 5, 0.14);
     }
   };
@@ -149,7 +150,7 @@ function build(ctx) {
     decor(BALL, F.glowCore, ox, 4, oz, 0, 0, 0, 2.8, 2.8, 2.8);
     halos.push([ox, 4, oz, 'amber', 16]);
     for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, tilt = rand(0.2, 0.9); decor(GEO.box, F.basalt, ox + Math.cos(a) * 9, rand(2, 8), oz + Math.sin(a) * 9, tilt * Math.sin(a), -a, tilt * Math.cos(a), rand(5, 9), rand(6, 11), 0.8); C.obb(ox + Math.cos(a) * 9, 5, oz + Math.sin(a) * 9, tilt * Math.sin(a), -a, tilt * Math.cos(a), 7, 9, 0.8, 3); }
-    for (let i = 0; i < 26; i++) { const x = cx + rand(-38, 38), z = cz + rand(-34, 34); if (!free(x, z, 3, 3)) continue; const s = rand(1.2, 3.5); decor(GEO.blob, F.basalt, x, s * 0.4, z, R(), R() * 6, R(), s * 1.3, s * 0.8, s); C.circle(x, z, s * 0.9, s * 0.8); }
+    for (let i = 0; i < 26; i++) { const x = cx + rand(-38, 38), z = cz + rand(-34, 34); if (!free(x, z, 3, 3)) continue; const s = rand(1.2, 3.5); decor(GEO.blob, F.basalt, x, s * 0.4, z, R(), R() * 6, R(), s * 1.3, s * 0.8, s); C.circle(x, z, s * 1.2, s * 0.85); }
     for (let i = 0; i < 6; i++) ctx.smokes.push([cx + rand(-30, 30), 0.5, cz + rand(-30, 30)]);
     for (let i = 0; i < 4; i++) { const x = cx + rand(-30, 30), z = cz + rand(-30, 30); if (free(x, z, 10, 9)) { world.building(x, z, 9, 8, 3.6, 1, 0x6a5f58); loot(x + 6, 0, z); } }
     place('CINDER FIELDS', cx, cz, 40);
@@ -197,7 +198,9 @@ function build(ctx) {
     // glass dome conservatory
     const dome = new THREE.Mesh(new THREE.SphereGeometry(14, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), F.glass); dome.position.set(cx + 14, 0, cz - 8); scene.add(dome);
     for (let i = 0; i < 6; i++) decor(RIB, F.whiteP, cx + 14, 0, cz - 8, 0, i / 6 * Math.PI, 0, 14.1, 14.1, 20);
-    C.circle(cx + 14, cz - 8, 13.5, 0.8); tree(cx + 14, cz - 8, 0.32); loot(cx + 14, 0, cz - 3);
+    // the glass dome is solid: three rings of wall pieces following the sphere
+    for (const [rr, hh] of [[13.4, 3.6], [11.6, 7.6], [8.8, 10.6]]) for (let k = 0; k < 36; k++) { const a = k / 36 * Math.PI * 2; C.add(cx + 14 + Math.cos(a) * rr, 0, cz - 8 + Math.sin(a) * rr, 2.6, hh, 2.6); }
+    tree(cx + 14, cz - 8, 0.32); loot(cx + 14, 0, cz + 8);
     // white pavilions + cherry trees
     for (const [x, z] of [[cx - 22, cz + 10], [cx - 8, cz + 22], [cx + 26, cz + 16]]) if (free(x, z, 10, 8)) { world.building(x, z, 9, 7, 3.6, 1, 0xeeece6); decor(GEO.box, F.blueP, x, 3.9, z, 0, 0, 0, 9.6, 0.4, 7.6); loot(x + 6, 0, z); }
     for (let i = 0; i < 9; i++) { const x = cx + rand(-36, 36), z = cz + rand(-30, 30); if (!free(x, z, 2, 2)) continue; decor(GEO.cyl6, M.bark, x, 1.6, z, 0, 0, 0.06, 0.3, 3.2, 0.3); for (let k = 0; k < 4; k++) decor(GEO.blob, F.cherry, x + rand(-1.6, 1.6), rand(3.6, 4.8), z + rand(-1.6, 1.6), 0, R() * 6, 0, rand(1.4, 2.2), rand(1, 1.5), rand(1.4, 2.2)); C.circle(x, z, 0.35, 3.2); }
@@ -217,7 +220,7 @@ function build(ctx) {
       const a = i / 16 * Math.PI * 2 + rand(-0.1, 0.1), d = rand(4, 26), len = rand(8, 22) * (1 - d / 40);
       const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, tilt = 0.5 + d / 40;
       decor(OCT, F.crystal, x, len * 0.4, z, Math.sin(a) * tilt, 0, -Math.cos(a) * tilt, len * 0.16, len * 0.55, len * 0.16);
-      C.circle(x, z, len * 0.13, len * 0.45);
+      C.obb(x, len * 0.4, z, Math.sin(a) * tilt, 0, -Math.cos(a) * tilt, len * 0.32, len * 1.1, len * 0.32, 4);
     }
     world.building(cx - 24, cz + 12, 12, 9, 4, 1, 0xdfe6ec); world.building(cx + 26, cz + 10, 10, 9, 4, 1, 0xdfe6ec);
     for (let i = 0; i < 5; i++) loot(cx + rand(-24, 24), 0, cz + rand(-20, 20));

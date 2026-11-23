@@ -249,6 +249,7 @@ class World {
   building(cx, cz, w, d, h, floors, color) {
     const t = 0.4, roofC = 0x6f6760, stairC = 0x9d958a;
     const n = 10, stepH = h / n, stepD = 0.55, sw = 1.7;
+    (this.buildings || (this.buildings = [])).push({ cx, cz, w, d, top: floors * h, floors });
     const sx1 = cx + w / 2 - t, sx0 = sx1 - sw, z0 = cz - d / 2 + t + 0.5, zEnd = z0 + n * stepD;
     const door = { w: 2.0, b: 0, top: 2.6 }, win = { w: 2.2, b: 1.0, top: 2.4 };
     for (let f = 0; f < floors; f++) {

@@ -14,9 +14,9 @@ function create(world, invisible) {
     add,
     // round pillar / tank / trunk: plus-shape of three boxes hugging the circle
     circle(x, z, r, h, y0 = 0) {
-      add(x, y0, z, r * 1.414, h, r * 1.414);
-      add(x, y0, z, r * 1.9, h, r * 0.75);
-      add(x, y0, z, r * 0.75, h, r * 1.9);
+      add(x, y0, z, r * 1.45, h, r * 1.45);
+      add(x, y0, z, r * 2.0, h, r * 0.85);
+      add(x, y0, z, r * 0.85, h, r * 2.0);
     },
     // a rotated box (decor(GEO.box/cyl, x,y,z, rx,ry,rz, sx,sy,sz) — centred) cut into n slices along its
     // longest axis; each slice becomes its own AABB so tilted slabs turn into a climbable staircase
@@ -33,7 +33,7 @@ function create(world, invisible) {
           x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); y0 = Math.min(y0, c.y); y1 = Math.max(y1, c.y); z0 = Math.min(z0, c.z); z1 = Math.max(z1, c.z);
         }
         // shrink a little (the AABB of a rotated slice is bigger than the slice itself)
-        const sh = 0.82;
+        const sh = 0.95;
         const w = (x1 - x0) * sh, d = (z1 - z0) * sh;
         const bot = y0 < ground ? 0 : y0;
         add((x0 + x1) / 2, bot, (z0 + z1) / 2, w, y1 - bot, d);
