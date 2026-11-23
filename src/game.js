@@ -1409,6 +1409,7 @@ function playerHit(c, base, head, mult, point, limb = false) {
 
 // authoritative damage (host/solo). attacker = label
 function applyDamage(c, dmg, head, attacker, fromPos, w) {
+  if (w === PUNCH_W && c.kind === 'bot' && fromPos && attacker !== labelOf(P)) meleeShove(c, fromPos);
   { const a = findByLabel(attacker); if (a && a !== c && a.kind === 'bot') addEvo(a, dmg); }
   if (c.kind === 'local') { damageLocal(dmg, fromPos, attacker, w, head); return; }
   if (c.kind === 'human') { const a = findByLabel(attacker); net.send({ t: 'dmg', to: c.id, amt: dmg, fx: r2(fromPos.x), fy: r2(fromPos.y), fz: r2(fromPos.z), by: attacker, w, hd: head ? 1 : 0, ah: a && a.kind === 'bot' ? [Math.round(Math.max(0, a.hp)), Math.round(a.shield), a.shieldMax] : undefined }); return; }
@@ -1487,6 +1488,12 @@ function damageLocal(amt, from, by, w, head) {
     if (P.hp <= 0) knockLocal(by);
   }
   if (from) damageIndicator(from, amt);
+  if (w === PUNCH_W) {                                          // got punched: screen jolt + light shove
+    shakeT = Math.min(1.25, shakeT + 0.55);
+    P.pitch += (1.5 + Math.random()) * DEG; P.yaw += (Math.random() - 0.5) * 4 * DEG;
+    if (from) meleeShove(P, from);
+    if (P.zip) P.zip = null;
+  }
   P.dmgFlash = 0.25;
   sfx.hurt();
 }
@@ -1631,6 +1638,15 @@ function makeFists() {
   return { def: FISTS, mag: 0, reloadT: 0, shotIdx: 0, lastShot: -9, nextShot: 0, model: { group: g, flash: new THREE.Object3D(), left, right, hands: [hr, hl] } };
 }
 function curW() { return P.cur === 2 ? P.fists : P.weapons[P.cur]; }
+// melee impact: a light shove away from the puncher (+ a small hop), the target's own movement damps it out
+const PUNCH_W = 'หมัด';
+function meleeShove(c, fromPos, power = 1) {
+  if (!c || !fromPos || !c.vel) return;
+  let dx = c.pos.x - fromPos.x, dz = c.pos.z - fromPos.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+  const k = (c.state === 'knocked' ? 0.5 : 1) * power;
+  c.vel.x += dx * 4.2 * k; c.vel.z += dz * 4.2 * k;
+  if (c.state !== 'knocked') { c.vel.y = Math.max(c.vel.y, 1.8 * k); c.onGround = false; }
+}
 function punch() {
   P.nextPunch = now + 0.5; P.punchT = 0.3; P.punchSide = !P.punchSide; P.lastFire = now;
   eyePos(_eye); camFwd(_fd);
@@ -1642,7 +1658,11 @@ function punch() {
     if (dd < 2.3 && to.normalize().dot(_fd) > 0.8) { best = c; break; }
   }
   sfx.punch();
-  if (best) { match.shots++; playerHit(best, 30, false, 1, chestOf(best, new V3())); }
+  if (best) {
+    match.shots++; playerHit(best, 30, false, 1, chestOf(best, new V3()));
+    shakeT = Math.min(1.25, shakeT + 0.28); P.pitch += 0.6 * DEG; P.yaw += (P.punchSide ? -0.5 : 0.5) * DEG;   // the jolt of connecting
+    if (mode !== 'client' && best.kind === 'bot') meleeShove(best, P.pos);                                   // client: host applies it
+  }
 }
 function smartHealPick() {
   const shMiss = P.shieldMax - P.shield, hpMiss = 100 - P.hp;
@@ -4485,6 +4505,28 @@ if (process.env.DZT_TEST) {
   }, 6500);
   if (process.env.DZT_PICK) setTimeout(() => { const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(0, 0.3), camera); const hits = rc.intersectObjects(scene.children, true).filter((h) => !(h.object.geometry && h.object.geometry.parameters && h.object.geometry.parameters.radius > 500)).slice(0, 4); console.log('PICK ' + hits.map((h) => h.object.type + ':' + (h.object.geometry && h.object.geometry.type) + ' d=' + h.distance.toFixed(0) + ' col=' + (h.object.material && h.object.material.color && h.object.material.color.getHexString()) + ' op=' + (h.object.material && h.object.material.opacity) + ' tr=' + (h.object.material && h.object.material.transparent) + ' pos=' + h.object.position.toArray().map((v) => v.toFixed(0)).join(',') + ' sc=' + h.object.scale.toArray().map((v) => v.toFixed(0)).join(',') + ' vis=' + h.object.visible).join(' || ')); }, 3300);
   if (process.env.DZT_RINGEND) { setTimeout(() => { const out = {}; for (let sd = 1; sd <= 40; sd++) { initRing(sd * 7919); out[ring.endName] = (out[ring.endName] || 0) + 1; } const lp = world.lava[0]; P.pos.set(lp[0], 0.05, lp[1]); P.state = 'alive'; P.onGround = true; P.hp = 100; P.spawnProtect = 0; match.time = 10; const hp0 = P.hp; setTimeout(() => { console.log('RINGEND ' + JSON.stringify(out) + ' lavaHP ' + hp0 + '->' + Math.round(P.hp) + ' spawns=' + world.spawns.length + ' lava=' + world.lava.length); ipcRenderer.send('quit'); }, 2600); }, 1500); return; }
+  if (process.env.DZT_PUNCH) {
+    let b, b0;
+    setTimeout(() => {
+      b = bots[0]; b.state = 'alive'; b.onGround = true; b.think = () => {}; P.pos.copy(randomSpawn()); P.vel.set(0, 0, 0);
+      for (const o of bots) if (o !== b) o.pos.set(0, -300, 0);
+      P.state = 'alive'; P.onGround = true; P.spawnProtect = 0; P.hp = 100; P.shield = 0; P.cur = 2; P.swapT = 0;
+    }, 2500);
+    setTimeout(() => {
+      b.pos.set(P.pos.x, P.pos.y, P.pos.z - 1.4); b.vel.set(0, 0, 0); P.yaw = 0; P.pitch = -0.1; b0 = b.pos.clone();
+      }, 2700);
+    setTimeout(() => {
+      shakeT = 0; P.nextPunch = 0; b.pos.copy(b0); b.vel.set(0, 0, 0); P.yaw = 0; P.pitch = -0.1; const hp0 = b.hp + b.shield; punch();
+      console.log('PUNCH botDmg=' + (hp0 - b.hp - b.shield) + ' hitShake=' + shakeT.toFixed(2) + ' botVel=' + b.vel.x.toFixed(1) + ',' + b.vel.y.toFixed(1) + ',' + b.vel.z.toFixed(1));
+    }, 2850);
+    setTimeout(() => {
+      console.log('PUNCH botMoved=' + b.pos.distanceTo(b0).toFixed(2) + 'm');
+      shakeT = 0; const p0 = P.pos.clone(); damageLocal(30, new V3(P.pos.x + 1.5, P.pos.y, P.pos.z), labelOf(b), PUNCH_W);
+      console.log('PUNCH gotHit shake=' + shakeT.toFixed(2) + ' hp=' + P.hp + ' vel=' + P.vel.x.toFixed(1) + ',' + P.vel.y.toFixed(1));
+      setTimeout(() => { console.log('PUNCH pushed=' + P.pos.distanceTo(p0).toFixed(2) + 'm'); ipcRenderer.send('quit'); }, 600);
+    }, 3300);
+    return;
+  }
   if (process.env.DZT_ZIP) {
     setTimeout(() => {
       if (process.env.DZT_ZIPVIEW) { const L = world.ziplines.find((l) => l.kind === process.env.DZT_ZIPVIEW); P.state = 'alive'; P.spawnProtect = now + 99; P.hp = 100; for (const b of bots) b.pos.set(0, -300, 0); P.pos.set(L.a[0] + 9, world.groundY(L.a[0] + 9, L.a[2] + 9, 200) + 0.02, L.a[2] + 9); P.yaw = Math.atan2(9, 9); P.pitch = L.kind === 'tower' ? 0.55 : 0.25; P.vel.set(0, 0, 0); console.log('ZIPVIEW ' + L.a.map(Math.round)); return; }
