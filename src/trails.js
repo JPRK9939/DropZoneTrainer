@@ -132,6 +132,11 @@ function create(scene, camera) {
       while (t.pts.length && time - t.pts[t.pts.length - 1].t > LIFE) t.pts.pop();
       if (!t.alive && t.pts.length < 2) { dispose(t); continue; }
       const n = t.pts.length;
+      // distance along the trail from the body: nothing is drawn right around the character, and a
+      // trail that is still bunched up (slow fall / just landed) is hidden instead of wrapping the body
+      const cum = t.cum || (t.cum = new Float32Array(MAXP)); cum[0] = 0;
+      for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + t.pts[i].p.distanceTo(t.pts[i - 1].p);
+      const total = n > 1 ? cum[n - 1] : 0, show = total > 3 ? Math.min(1, (total - 3) / 4) : 0;
       const elec = t.st.kind === 'electric', aur = t.st.kind === 'aurora';
       for (const r of t.ribs) {
         const L = r.layer, pa = r.geo.attributes.position.array, ta = r.geo.attributes.aT.array;
@@ -147,7 +152,7 @@ function create(scene, camera) {
           _tan.subVectors(_a, _b); if (_tan.lengthSq() < 1e-6) _tan.set(0, 1, 0);
           _toC.subVectors(camera.position, pt.p);
           _side.crossVectors(_tan, _toC).normalize();
-          let w = L.w0 + (L.w1 - L.w0) * u;
+          let w = (L.w0 + (L.w1 - L.w0) * u) * Math.min(1, cum[k] / 4);
           if (!t.alive) w *= 0.9;
           let ox = 0;
           if (L.wob) ox = Math.sin(pt.t * 9 + k * 0.45 + L.wob) * (0.35 + u * 1.4) * L.wob;
@@ -157,11 +162,11 @@ function create(scene, camera) {
           const j = i * 6;
           pa[j] = cx - _side.x * w; pa[j + 1] = cy - _side.y * w; pa[j + 2] = cz - _side.z * w;
           pa[j + 3] = cx + _side.x * w; pa[j + 4] = cy + _side.y * w; pa[j + 5] = cz + _side.z * w;
-          ta[i * 2] = ta[i * 2 + 1] = i >= n ? 1 : u;
+          ta[i * 2] = ta[i * 2 + 1] = i >= n || cum[k] < 1.4 ? 1 : u;
         }
         r.geo.attributes.position.needsUpdate = true; r.geo.attributes.aT.needsUpdate = true;
         r.mat.uniforms.uTime.value = time;
-        r.mat.uniforms.uOp.value = L.op * (t.alive ? 1 : Math.max(0, n / MAXP));
+        r.mat.uniforms.uOp.value = L.op * show * (t.alive ? 1 : Math.max(0, n / MAXP));
       }
       // body glow pulses; fades once landed
       const gl = t.alive ? 1 : 0;

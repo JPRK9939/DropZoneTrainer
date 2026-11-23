@@ -2633,8 +2633,8 @@ function updateCharVisuals(dt) {
     const vis = c.state === 'alive' || c.state === 'knocked' || c.state === 'sky';
     m.g.visible = vis;
     if (c.state === 'sky' && c.legend) { const d2 = c.pos.distanceToSquared(camera.position); if (d2 < 260 * 260) skyTrails.emit(labelOf(c), c.pos, c.legend.id, d2 < 70 * 70); }
-    m.xray.visible = vis && c.revealT > now;
-    const phased = vis && (c.phaseT > 0 || c.phase);
+    m.xray.visible = !!(vis && c.revealT > now);
+    const phased = !!(vis && (c.phaseT > 0 || c.phase));   // must be a real boolean: visible = undefined still renders
     if (m.ghost) { m.ghost.visible = phased; m.r.hips.visible = !phased && m.r.hips.visible; if (phased) { m.ghost.scale.setScalar(1 + Math.sin(now * 20) * 0.04); phaseGhostMat.opacity = 0.28 + Math.sin(now * 13) * 0.1; } }
     if (vis && c.stimT > 0 && c.moving && (c._trailT = (c._trailT || 0) - dt) <= 0) { c._trailT = 0.07; fx.stimTrail(c.pos); }
     const recent = now - c.lastHitT < 3;
@@ -4111,6 +4111,11 @@ if (process.env.DZT_TEST) {
     setTimeout(() => { console.log('SND later music=' + sfx.musicName + ' vol=' + (sfx.mus[0] && sfx.mus[0].el.volume.toFixed(2)) + ' playing=' + (sfx.mus[0] && !sfx.mus[0].el.paused) + ' amb=' + Object.entries(sfx.amb).map(([k, a]) => k + ':' + a.v).join(',')); ipcRenderer.send('quit'); }, 7000);
     return;
   }
+  if (process.env.DZT_DBGMESH) setTimeout(() => {
+    if (process.env.DZT_DBGMESH === 'phase') { const b0 = bots.find((b) => b.state === 'alive'); b0.phaseT = 3; setTimeout(() => console.log('DBG phased ghost=' + b0.mesh.ghost.visible + ' other=' + bots.filter((b) => b !== b0 && b.mesh.ghost.visible).length), 100); }
+    const near = bots.filter((b) => b.state === 'alive').sort((a, b) => a.pos.distanceTo(P.pos) - b.pos.distanceTo(P.pos)).slice(0, 3);
+    for (const b of near) { const out = []; b.mesh.g.traverseVisible((o) => { if (o.material && (o.material.transparent || o.material.opacity < 1)) out.push((o.geometry && o.geometry.type) + ':' + (o.geometry && o.geometry.parameters ? JSON.stringify(o.geometry.parameters).slice(0, 60) : '') + ' c=' + (o.material.color && o.material.color.getHexString()) + ' op=' + o.material.opacity + ' parent=' + (o.parent && o.parent.type) + ' xrayVis=' + b.mesh.xray.visible + ' ghostType=' + (b.mesh.ghost && b.mesh.ghost.type) + ' ghostVis=' + (b.mesh.ghost && b.mesh.ghost.visible) + ' parentIsGhost=' + (o.parent === b.mesh.ghost) + ' parentIsXray=' + (o.parent === b.mesh.xray) + ' pvis=' + o.parent.visible); }); console.log('DBG bot ' + b.legend.id + ' phaseT=' + b.phaseT + ' revealT=' + b.revealT + ' now=' + now.toFixed(1) + ' :: ' + out.join(' | ')); }
+  }, 6500);
   if (process.env.DZT_STRESS) {
     setTimeout(() => {
       const s = world.spawns[0]; P.pos.copy(s); P.vel.set(0, 0, 0); P.state = 'alive'; P.onGround = true; P.spawnProtect = now + 999;
