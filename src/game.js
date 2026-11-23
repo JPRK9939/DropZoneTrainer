@@ -1,7 +1,7 @@
 'use strict';
 const THREE = require('three');
 const { ipcRenderer } = require('electron');
-const { WEAPONS, LEGENDS, DIFFS, BOT_GUNS, ITEMS, SHIELD_COLORS, AMMO, ARMOR_NAMES, recoilKick } = require('./data');
+const { WEAPONS, LEGENDS, DIFFS, BOT_GUNS, ITEMS, SHIELD_COLORS, AMMO, ARMOR_NAMES, recoilKick, OPTICS } = require('./data');
 const World = require('./world');
 const Sfx = require('./audio');
 const Robots = require('./robots');
@@ -245,7 +245,15 @@ function spawnPuff(p, color = 0xdddddd, size = 0.12, life = 0.25) {
   m.position.copy(p); m.scale.setScalar(size); scene.add(m);
   fxList.push({ m, life, max: life, grow: size * 3 });
 }
+// explosions shake the camera: strong up close, fading out by ~45 m; trauma decays smoothly
+let shakeT = 0;
+function boomShake(p, power = 1) {
+  if (!P || !p) return;
+  const d = p.distanceTo(camera.position), k = power * Math.pow(Math.max(0, 1 - d / 45), 1.6);
+  if (k > 0.01) shakeT = Math.min(1.25, shakeT + k);
+}
 function spawnExplosionFx(p) {
+  boomShake(p, 1);
   const m = new THREE.Mesh(G.sphere, new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, depthWrite: false }));
   m.position.copy(p); m.scale.setScalar(0.5); scene.add(m);
   fxList.push({ m, life: 0.5, max: 0.5, grow: 9 });
@@ -344,8 +352,7 @@ function gunParts(id) {
       B(0.04, 0.11, 0.05, 0, -0.09, -0.01, 'dark', 0.3);
       B(0.05, 0.04, 0.24, 0, 0.02, 0.16); B(0.05, 0.04, 0.22, 0, -0.075, 0.16, 'body', -0.2); B(0.055, 0.13, 0.04, 0, -0.025, 0.28, 'dark');
       B(0.02, 0.03, 0.02, 0, 0.045, -0.12, 'dark'); B(0.02, 0.03, 0.02, 0, 0.045, -0.24, 'dark');
-      C(0.027, 0.2, 0, 0.075, -0.18, 'dark', 0.027, true);
-      T(0.03, 0.006, 0, 0.075, -0.285, 'acc'); T(0.028, 0.005, 0, 0.075, -0.075);
+      B(0.006, 0.02, 0.006, 0, 0.068, -0.3, 'acc'); B(0.02, 0.016, 0.01, 0, 0.066, 0.0, 'dark');   // iron sights
       muzzle = -0.84; break;
     case 'kestrel': // Sniper: very long fluted barrel, muzzle brake, bolt handle, big scope, bipod, skeleton stock
       B(0.065, 0.08, 0.3, 0, 0, -0.08);
@@ -358,10 +365,7 @@ function gunParts(id) {
       B(0.012, 0.2, 0.012, 0.03, -0.1, -0.52, 'dark', 0.35); B(0.012, 0.2, 0.012, -0.03, -0.1, -0.52, 'dark', 0.35);
       B(0.05, 0.035, 0.26, 0, 0.005, 0.17); B(0.05, 0.035, 0.22, 0, -0.085, 0.18); B(0.05, 0.14, 0.035, 0, -0.04, 0.3, 'dark'); B(0.012, 0.012, 0.12, 0, -0.12, 0.22, 'dark');
       B(0.02, 0.03, 0.02, 0, 0.043, -0.04, 'dark'); B(0.02, 0.03, 0.02, 0, 0.043, -0.2, 'dark');
-      C(0.032, 0.3, 0, 0.075, -0.13, 'dark', 0.032, true);
-      C(0.046, 0.08, 0, 0.075, -0.31, 'dark', 0.032, true); T(0.046, 0.006, 0, 0.075, -0.35, 'acc');
-      C(0.036, 0.06, 0, 0.075, 0.04, 'dark', 0.036, true);
-      CY(0.013, 0.03, 0, 0.115, -0.13); CX(0.012, 0.03, 0.045, 0.075, -0.13);
+      B(0.006, 0.02, 0.006, 0, 0.066, -0.5, 'acc'); B(0.02, 0.016, 0.01, 0, 0.066, 0.0, 'dark');    // iron sights
       muzzle = -0.83; break;
   }
   cyberDetail(id, B, C, CX, T);
@@ -407,16 +411,56 @@ function cyberDetail(id, B, C, CX, T) {
     case 'ranger':
       for (const z of [-0.6, -0.64, -0.68, -0.72]) T(0.018, 0.004, 0, 0.01, z, G);            // rail coils
       strip(0.031, 0.015, -0.12, 0.3);
-      T(0.022, 0.003, 0, 0.075, -0.285, G);                                                   // lens ring
       C(0.006, 0.26, -0.03, -0.03, -0.3, S);
       break;
     case 'kestrel':
       strip(0.02, 0.02, -0.48, 0.5);                                                          // rail-gun barrel lights
       for (const z of [-0.36, -0.48, -0.6]) T(0.026, 0.005, 0, 0.01, z, G);
       CX(0.03, 0.06, 0, -0.07, -0.1, G);                                                       // power cell window
-      T(0.048, 0.004, 0, 0.075, -0.35, G);
-      B(0.004, 0.012, 0.28, 0.034, 0.075, -0.13, G);                                          // scope side light
       break;
+  }
+}
+function opticParts(key) {
+  const P = [];
+  const B = (w, h, d, x, y, z, m = 'dark', rx = 0) => P.push(['box', [w, h, d], x, y, z, rx, 0, 0, m]);
+  const C = (r, len, x, y, z, m = 'dark', r2 = r, open = true) => P.push(['cyl', [r2, r, len, 16, 1, open], x, y, z, HP, 0, 0, m]);
+  const CY = (r, len, x, y, z, m = 'dark') => P.push(['cyl', [r, r, len, 10, 1, false], x, y, z, 0, 0, 0, m]);
+  const T = (r, tube, x, y, z, m = 'dark') => P.push(['torus', [r, tube, 6, 20], x, y, z, 0, 0, 0, m]);
+  const Y = 0.077;
+  switch (key) {
+    case 'reddot':
+      B(0.034, 0.012, 0.07, 0, 0.054, -0.15); B(0.006, 0.03, 0.014, 0.026, Y - 0.006, -0.15); B(0.006, 0.03, 0.014, -0.026, Y - 0.006, -0.15);
+      T(0.026, 0.005, 0, Y, -0.15); T(0.021, 0.002, 0, Y, -0.152, 'glow'); B(0.01, 0.01, 0.012, 0, Y - 0.026, -0.14, 'glow');
+      break;
+    case '2x':
+      B(0.03, 0.016, 0.1, 0, 0.052, -0.14); C(0.022, 0.12, 0, Y, -0.14);
+      T(0.024, 0.004, 0, Y, -0.2, 'acc'); T(0.023, 0.004, 0, Y, -0.08, 'acc');
+      break;
+    case '4x':
+      B(0.03, 0.016, 0.12, 0, 0.05, -0.14); C(0.022, 0.18, 0, Y, -0.13); C(0.022, 0.05, 0, Y, -0.245, 'dark', 0.032); T(0.032, 0.004, 0, Y, -0.27, 'acc');
+      CY(0.01, 0.025, 0, Y + 0.03, -0.13); C(0.026, 0.03, 0, Y, -0.03, 'dark', 0.026);
+      break;
+    case '8x':
+      B(0.02, 0.03, 0.02, 0, 0.045, -0.04); B(0.02, 0.03, 0.02, 0, 0.045, -0.2);
+      C(0.032, 0.3, 0, Y, -0.13); C(0.032, 0.08, 0, Y, -0.31, 'dark', 0.046); T(0.046, 0.006, 0, Y, -0.35, 'acc');
+      C(0.036, 0.06, 0, Y, 0.04, 'dark', 0.036); CY(0.013, 0.03, 0, Y + 0.04, -0.13);
+      P.push(['cyl', [0.012, 0.012, 0.03, 10, 1, false], 0.045, Y, -0.13, 0, 0, HP, 'dark']);
+      break;
+  }
+  return P;
+}
+function opticAllowed(gunId, key) { const o = OPTICS[key]; return !!o && (!o.only || o.only.includes(gunId)); }
+function weaponZoom(w) { return w && w.optic && OPTICS[w.optic] ? OPTICS[w.optic].zoom : (w ? w.def.zoom : 1); }
+// put an optic model on a gun's view model (or remove it)
+function setOptic(w, key) {
+  if (!w || !w.model) return;
+  w.optic = key || null;
+  const m = w.model;
+  if (m.opticG) { m.group.remove(m.opticG); m.opticG = null; }
+  if (key) {
+    const g = new THREE.Group();
+    for (const [kind, a, x, y, z, rx, ry, rz, mm] of opticParts(key)) { const o = new THREE.Mesh(partGeo(kind, a), m.mats[mm] || m.mats.dark); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); }
+    m.group.add(g); m.opticG = g;
   }
 }
 const _gGeo = new Map();
@@ -434,6 +478,23 @@ function partGeo(kind, a) {
 }
 // one merged geometry per weapon (for floor loot: 1 draw call each)
 const _floorGunGeo = new Map();
+const _floorOptGeo = new Map();
+function floorOpticGeo(key) {
+  if (_floorOptGeo.has(key)) return _floorOptGeo.get(key);
+  const pos = [], nor = [];
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new V3(1, 1, 1);
+  for (const [kind, a, x, y, z, rx, ry, rz] of opticParts(key)) {
+    let g = partGeo(kind, a); g = g.index ? g.toNonIndexed() : g.clone();
+    m4.compose(new V3(x, y - 0.06, z + 0.14), q.setFromEuler(e.set(rx, ry, rz)), one); g.applyMatrix4(m4);
+    const pa = g.attributes.position.array, na = g.attributes.normal.array;
+    for (let i = 0; i < pa.length; i++) { pos.push(pa[i]); nor.push(na[i]); }
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.scale(3.2, 3.2, 3.2); out.rotateY(Math.PI / 2); out.computeBoundingSphere();
+  _floorOptGeo.set(key, out); return out;
+}
 function floorGunGeo(id) {
   if (_floorGunGeo.has(id)) return _floorGunGeo.get(id);
   const pos = [], nor = [];
@@ -487,7 +548,7 @@ function buildGunModel(def) {
   g.add(flash);
   g.visible = false;
   vmScene.add(g);
-  return { group: g, flash, muzzleZ: spec.muzzle, hands: [hR, hL] };
+  return { group: g, flash, muzzleZ: spec.muzzle, hands: [hR, hL], mats };
 }
 
 // =====================================================================
@@ -533,7 +594,7 @@ function createPlayer() {
 // respawn loadout: the guns you had (full mags), one pack of every ammo type, one of every heal
 function respawnKit() {
   const ids = P.keptGuns || [null, null];
-  for (let i = 0; i < 2; i++) if (ids[i] && WEAPONS[ids[i]]) P.weapons[i] = makeWeapon(ids[i]);
+  for (let i = 0; i < 2; i++) { const k = ids[i]; if (k && WEAPONS[k.id || k]) { P.weapons[i] = makeWeapon(k.id || k); if (k.optic) setOptic(P.weapons[i], k.optic); } }
   for (const k in AMMO) P.ammo[k] = AMMO[k].pickup;
   for (const k in ITEMS) P.inv[k] = 1;
   const slot = P.weapons[0] ? 0 : P.weapons[1] ? 1 : -1;
@@ -549,6 +610,15 @@ function resetLife() {
   P.heal = null; P.grapple = null; P.stimT = 0; P.phaseT = 0; P.droneT = 0;
   for (const w of P.weapons) if (w) vmScene.remove(w.model.group);
   P.weapons = [null, null]; P.cur = 2; P.ads = 0; P.fists.model.group.visible = true;
+  P.optics = [];
+}
+const OPT_MAX = 4;
+function stashOrDrop(key) { if (!key) return; if ((P.optics || (P.optics = [])).length < OPT_MAX) P.optics.push(key); else dropFloor('optic', key, 1); }
+// a gun you just got: put the best fitting optic from the stash on it (if it has none)
+function autoOptic(w) {
+  if (!w || w.optic || !P.optics || !P.optics.length) return;
+  const order = ['8x', '4x', '2x', 'reddot'], i = P.optics.map((k, j) => [k, j]).filter(([k]) => opticAllowed(w.def.id, k)).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))[0];
+  if (i) { setOptic(w, i[0]); P.optics.splice(i[1], 1); }
 }
 function randomSpawn(minDist = 0, from = null) {
   if (match && match.time > 5 && ring.stages.length) return ringSpawnPoint();
@@ -916,8 +986,16 @@ function setCamera(dt) {
     }
   }
   if (process.env.DZT_CAMSIDE && P.state === 'sky') { camera.position.set(P.pos.x + 22, P.pos.y + 6, P.pos.z + 4); camera.lookAt(P.pos.x, P.pos.y + 8, P.pos.z); }
+  if (shakeT > 0.001) {
+    const t = performance.now() / 1000, a = shakeT * shakeT;
+    camera.rotation.x += (Math.sin(t * 61) + Math.sin(t * 37.3) * 0.6) * 0.022 * a;
+    camera.rotation.y += (Math.sin(t * 53.7 + 1) + Math.sin(t * 29.1) * 0.6) * 0.022 * a;
+    camera.rotation.z += Math.sin(t * 44.9 + 2) * 0.03 * a;
+    camera.position.y += Math.sin(t * 71) * 0.06 * a;
+    shakeT = Math.max(0, shakeT - dt * 1.5);
+  }
   const base = hipVfov();
-  const zoom = lerp(1, curW().def.zoom, P.ads);
+  const zoom = lerp(1, weaponZoom(curW()), P.ads);
   let target = 2 * Math.atan(Math.tan(base * DEG / 2) / zoom) / DEG;
   if (P.sprinting) target += 3;
   if (P.phaseT > 0) target += 8;
@@ -1169,7 +1247,7 @@ function fire(w) {
   P.pitch += kick[0] * DEG * f;
   P.yaw -= kick[1] * DEG * f;
   w.shotIdx++;
-  P.vmKick = Math.min(1.5, P.vmKick + (d.pellets > 1 || d.zoom > 3 ? 1.2 : 0.45));
+  P.vmKick = Math.min(1.5, P.vmKick + (d.pellets > 1 || weaponZoom(w) > 3 ? 1.2 : 0.45));
   w.model.flash.visible = true; w.model.flash.rotation.z = Math.random() * 3; w.flashT = 0.035;
   sfx.shot(d.snd, 1, null);
   if (mode === 'client') match.tr.push([r2(muzzle.x), r2(muzzle.y), r2(muzzle.z), r2(muzzle.x + _fd.copy(camFwd(_fd)).x * 60), r2(muzzle.y + _fd.y * 60), r2(muzzle.z + _fd.z * 60), d.snd]);
@@ -1393,7 +1471,7 @@ function killLocal(by) {
   P.lives--;
   P.deathPos.copy(P.pos);
   buildDeathCard(by);
-  const keptGuns = P.weapons.map((w) => (w ? w.def.id : null));
+  const keptGuns = P.weapons.map((w) => (w ? { id: w.def.id, optic: w.optic } : null));
   spawnDeathDrop(P.pos.clone(), hexOf(P.legend.color), playerContents().filter((e) => e[0] !== 'gun'), P.name, P.yaw);
   if (P.bagOpen) closeBag();
   resetLife();
@@ -1576,10 +1654,11 @@ function addFloorItem(kind, key, n, x, y, z, mag, id) {
   else if (kind === 'ammo') col = ringCol = AMMO[key].color;
   else if (kind === 'heal') col = ringCol = ITEMS[key].color;
   else if (kind === 'nade') col = ringCol = NADES[key].color;
+  else if (kind === 'optic') col = ringCol = OPTICS[key].color;
   else col = ringCol = SHIELD_COLORS[key];
   const g = new THREE.Group();
-  const body = kind === 'gun' ? new THREE.Mesh(floorGunGeo(key), imat(new THREE.Color(col).getHex())) : Items.itemMesh(kind, key);
-  const baseY = kind === 'gun' ? 0.35 : 0.16;
+  const body = kind === 'gun' ? new THREE.Mesh(floorGunGeo(key), imat(new THREE.Color(col).getHex())) : kind === 'optic' ? new THREE.Mesh(floorOpticGeo(key), imat(new THREE.Color(col).getHex())) : Items.itemMesh(kind, key);
+  const baseY = kind === 'gun' ? 0.35 : kind === 'optic' ? 0.3 : 0.16;
   body.position.y = baseY;
   const ring = new THREE.Mesh(IG.ring, imat(new THREE.Color(ringCol).getHex(), true)); ring.position.y = 0.03;
   g.add(body, ring); g.position.set(x, y, z); scene.add(g);
@@ -1623,6 +1702,9 @@ function generateFloorLoot(seed) {
     } else if (r < 0.58) {
       const a = ammoKeys[Math.floor(R() * ammoKeys.length)];
       addFloorItem('ammo', a, AMMO[a].pickup, s[0], s[1], s[2], undefined, id++);
+    } else if (r < 0.66) {
+      const q = R(), ok = q < 0.38 ? 'reddot' : q < 0.68 ? '2x' : q < 0.9 ? '4x' : '8x';
+      addFloorItem('optic', ok, 1, s[0], s[1], s[2], undefined, id++);
     } else if (r < 0.86) {
       const hk = ['syringe', 'syringe', 'cell', 'cell', 'medkit', 'battery'][Math.floor(R() * 6)];
       addFloorItem('heal', hk, (hk === 'syringe' || hk === 'cell') ? 2 : 1, s[0], s[1], s[2], undefined, id++);
@@ -1649,6 +1731,7 @@ function itemLabel(it) {
   if (it.kind === 'ammo') return AMMO[it.key].name + ' ×' + it.n;
   if (it.kind === 'heal') return ITEMS[it.key].name + ' ×' + it.n;
   if (it.kind === 'nade') return NADES[it.key].name + ' ×' + it.n + '  (G = ถือ · ค้าง G = เลือก)';
+  if (it.kind === 'optic') return OPTICS[it.key].name + (OPTICS[it.key].only ? '  (สไนเปอร์เท่านั้น)' : '');
   return ARMOR_NAMES[it.key];
 }
 function nearestFloorItem() {
@@ -1680,6 +1763,7 @@ function tryPickup() {
     const w = makeWeapon(it.key); w.mag = it.mag !== undefined ? it.mag : w.def.mag;
     P.weapons[slot] = w;
     takeFloorItem(it.id);
+    autoOptic(w);
     switchWeapon(slot);
     toast('เก็บ ' + w.def.name + '  [ช่อง ' + (slot + 1) + ']', 1.2, 'loot');
   } else if (it.kind === 'ammo' || it.kind === 'heal') {
@@ -1699,6 +1783,13 @@ function tryPickup() {
     P.nades[it.key] += take; it.n -= take;
     toast('+' + take + ' ' + NADES[it.key].name + '  (G = หยิบ · กดค้าง G = เลือกชนิด)', 1.6, 'loot');
     if (it.n <= 0) takeFloorItem(it.id);
+  } else if (it.kind === 'optic') {
+    const key = it.key, order = P.cur < 2 ? [P.cur, 1 - P.cur] : [0, 1];
+    const slot = order.find((i) => P.weapons[i] && !P.weapons[i].optic && opticAllowed(P.weapons[i].def.id, key));
+    if (slot !== undefined) { setOptic(P.weapons[slot], key); toast('ติด ' + OPTICS[key].name + ' บน ' + P.weapons[slot].def.name, 1.4, 'loot'); }
+    else if ((P.optics || (P.optics = [])).length < OPT_MAX) { P.optics.push(key); toast('เก็บ ' + OPTICS[key].name + ' — Tab แล้วลากใส่ปืน', 1.6, 'loot'); }
+    else { toast('ช่องของแต่งปืนเต็ม (' + OPT_MAX + ')', 1.2); return; }
+    takeFloorItem(it.id);
   } else if (it.kind === 'armor') {
     if (it.key < P.shieldMax || (it.key === P.shieldMax && P.shield >= P.shieldMax)) { toast('เกราะที่ใส่อยู่ดีกว่าหรือเท่ากัน', 1); return; }
     const old = P.shieldMax;
@@ -1711,6 +1802,7 @@ function tryPickup() {
 }
 function dropWeapon(slot) {
   const w = P.weapons[slot]; if (!w) return;
+  if (w.optic) { const o = w.optic; setOptic(w, null); stashOrDrop(o); }   // keep the optic
   dropFloor('gun', w.def.id, 1, w.mag);
   vmScene.remove(w.model.group);
   P.weapons[slot] = null;
@@ -1730,6 +1822,7 @@ function playerContents() {
   for (const k in P.ammo) if (P.ammo[k] > 0) out.push(['ammo', k, P.ammo[k]]);
   for (const k in P.inv) if (P.inv[k] > 0) out.push(['heal', k, P.inv[k]]);
   for (const k in P.nades) if (P.nades[k] > 0) out.push(['nade', k, P.nades[k]]);
+  for (const k of P.optics || []) out.push(['optic', k, 1]);
   return out;
 }
 function botContents(b) {
@@ -1738,6 +1831,7 @@ function botContents(b) {
   if (Math.random() < 0.3) out.push(['heal', pick(['battery', 'medkit']), 1]);
   out.push(['heal', 'cell', randi(1, 2)]);
   if (Math.random() < 0.35) out.push(['nade', Math.random() < 0.7 ? 'frag' : 'smoke', 1]);
+  if (Math.random() < 0.3) out.push(['optic', pick(['reddot', 'reddot', '2x', '2x', '4x', g === 'kestrel' ? '8x' : '4x']), 1]);
   return out;
 }
 function supplyContents() { return [['heal', 'battery', 2], ['heal', 'medkit', 2], ['heal', 'cell', 4], ['heal', 'syringe', 4]]; }
@@ -1801,6 +1895,29 @@ function spawnDeathDrop(pos, color, list, name, yaw) {
 }
 
 let bagT = 0;
+function peekOptic(src) { const [k, n] = src.split(':'); return k === 'osock' ? (P.weapons[+n] && P.weapons[+n].optic) : (P.optics || [])[+n]; }
+function takeOptic(src) {
+  const [k, n] = src.split(':');
+  if (k === 'osock') { const w = P.weapons[+n]; if (!w || !w.optic) return null; const o = w.optic; setOptic(w, null); return o; }
+  const o = P.optics[+n]; if (!o) return null; P.optics.splice(+n, 1); return o;
+}
+function opticToGun(src, slot) {
+  const w = P.weapons[slot]; if (!w || src === 'osock:' + slot) return;
+  const key = peekOptic(src); if (!key) return;
+  if (!opticAllowed(w.def.id, key)) { toast(OPTICS[key].name + ' ใส่ ' + w.def.name + ' ไม่ได้ (สไนเปอร์เท่านั้น)', 1.6); return; }
+  takeOptic(src);
+  const old = w.optic; setOptic(w, key);
+  if (old) {   // swap: the old optic goes back where the new one came from
+    if (src.startsWith('osock:')) { const w2 = P.weapons[+src.slice(6)]; if (w2 && opticAllowed(w2.def.id, old)) setOptic(w2, old); else stashOrDrop(old); }
+    else P.optics.splice(Math.min(+src.slice(7), P.optics.length), 0, old);
+  }
+  sfx.pickup('item');
+}
+function opticToStash(src) {
+  if (!src.startsWith('osock:')) return;
+  if ((P.optics || []).length >= OPT_MAX) { toast('ช่องของแต่งปืนเต็ม', 1.2); return; }
+  const k = takeOptic(src); if (k) { P.optics.push(k); sfx.pickup('item'); }
+}
 function swapGuns(a, b) {
   if (a === b || a > 1 || b > 1) return;
   const wa = P.weapons[a]; P.weapons[a] = P.weapons[b]; P.weapons[b] = wa;
@@ -1811,6 +1928,7 @@ function swapGuns(a, b) {
 function dropFromBag(key, one) {
   const [kind, k] = key.split(':');
   if (kind === 'gun') { const w = P.weapons[+k]; if (!w) return; dropWeapon(+k); toast('ทิ้ง ' + w.def.name, 1.2); sfx.pickup('weapon'); return; }
+  if (kind === 'osock' || kind === 'ostash') { const o = takeOptic(key); if (o) { dropFloor('optic', o, 1); toast('ทิ้ง ' + OPTICS[o].name, 1.2); sfx.pickup('item'); } return; }
   let n = 0, name = '';
   if (kind === 'ammo') { n = one ? Math.min(P.ammo[k], AMMO[k].pickup) : P.ammo[k]; P.ammo[k] -= n; name = AMMO[k].name; }
   else if (kind === 'heal') { n = one ? Math.min(1, P.inv[k]) : P.inv[k]; P.inv[k] -= n; name = ITEMS[k].name; if (P.heal && P.heal.id === k && P.inv[k] <= 0) P.heal = null; }
@@ -1825,7 +1943,7 @@ function bagDragEnd() {
   if (bagDrag.ghost) bagDrag.ghost.remove();
   if (bagDrag.src) bagDrag.src.classList.remove('dragging');
   for (const e of document.querySelectorAll('.bslot.dropok')) e.classList.remove('dropok');
-  $('bag').classList.remove('dropout');
+  $('bag').classList.remove('dropout'); if ($('bagOptics')) $('bagOptics').classList.remove('dropok');
   bagDrag.key = null; bagDrag.src = null; bagDrag.on = false; bagDrag.ghost = null;
 }
 $('bag').addEventListener('pointerdown', (e) => {
@@ -1847,7 +1965,9 @@ window.addEventListener('pointermove', (e) => {
   const out = !t || !t.closest('#bag .win');
   $('bag').classList.toggle('dropout', out);
   bagDrag.ghost.classList.toggle('out', out);
-  for (const el of document.querySelectorAll('.bslot[data-slot]')) el.classList.toggle('dropok', !out && bagDrag.key.startsWith('gun:') && t.closest('.bslot') === el && el !== bagDrag.src);
+  const isOpt = bagDrag.key.startsWith('osock:') || bagDrag.key.startsWith('ostash:');
+  for (const el of document.querySelectorAll('.bslot[data-slot]')) el.classList.toggle('dropok', !out && (bagDrag.key.startsWith('gun:') || isOpt) && t.closest('.bslot') === el && el !== bagDrag.src && (!isOpt || (P.weapons[+el.dataset.slot] && opticAllowed(P.weapons[+el.dataset.slot].def.id, peekOptic(bagDrag.key)))));
+  $('bagOptics').classList.toggle('dropok', !out && isOpt && !!t.closest('#bagOptics'));
 });
 window.addEventListener('pointerup', (e) => {
   if (!bagDrag.key) return;
@@ -1858,6 +1978,11 @@ window.addEventListener('pointerup', (e) => {
   const t = document.elementFromPoint(e.clientX, e.clientY);
   if (!t || !t.closest('#bag .win')) dropFromBag(key, e.shiftKey);
   else if (key.startsWith('gun:')) { const sl = t.closest('[data-slot]'); if (sl) swapGuns(+key.slice(4), +sl.dataset.slot); }
+  else if (key.startsWith('osock:') || key.startsWith('ostash:')) {
+    const sl = t.closest('[data-slot]');
+    if (sl) opticToGun(key, +sl.dataset.slot);
+    else if (t.closest('#bagOptics')) opticToStash(key);
+  }
   renderBag();
 });
 function openBag() {
@@ -1910,16 +2035,22 @@ function buildIcons() {
   for (const k of Object.keys(ITEMS)) shot('heal:' + k, Items.itemMesh('heal', k, 1));
   for (const k of Object.keys(NADES)) shot('nade:' + k, Items.itemMesh('nade', k, 1));
   for (const k of Object.keys(SHIELD_COLORS)) shot('armor:' + k, Items.itemMesh('armor', +k, 1));
+  for (const k of Object.keys(OPTICS)) { const g = new THREE.Group(), mm = { dark: new THREE.MeshLambertMaterial({ color: 0x2a2d33 }), acc: new THREE.MeshLambertMaterial({ color: OPTICS[k].color, emissive: OPTICS[k].color, emissiveIntensity: 0.4 }), glow: new THREE.MeshBasicMaterial({ color: OPTICS[k].color }) }; for (const [kind, a, x, y, z, rx, ry, rz, m] of opticParts(k)) { const o = new THREE.Mesh(partGeo(kind, a), mm[m] || mm.dark); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); } shot('optic:' + k, g, k !== 'reddot'); }
   r.dispose(); r.forceContextLoss();
 }
 const ico = (k) => (ICONS && ICONS[k]) ? '<img class="bico" draggable="false" src="' + ICONS[k] + '">' : '';
+const osock = (i, w) => '<div class="osock' + (w.optic ? ' drag' : ' empty') + '" data-osock="' + i + '"' + (w.optic ? ' data-drag="osock:' + i + '"' : '') + '>' + (w.optic ? ico('optic:' + w.optic) + '<span>' + OPTICS[w.optic].name + '</span>' : '<span>+ สโคป</span>') + '</div>';
 function renderBag() {
   if (!ICONS) buildIcons();
+  P.optics = P.optics || [];
+  let oh = '';
+  for (let j = 0; j < OPT_MAX; j++) { const k = P.optics[j]; oh += k ? '<div class="bcell drag" data-drag="ostash:' + j + '">' + ico('optic:' + k) + '<i style="background:' + OPTICS[k].color + '"></i><b>' + OPTICS[k].short + '</b><small>' + OPTICS[k].name + '</small><em>' + (OPTICS[k].only ? 'สไนเปอร์เท่านั้น' : 'ใส่ได้ทุกปืน') + '</em></div>' : '<div class="bcell none oempty"><small>ช่องว่าง</small></div>'; }
+  $('bagOptics').innerHTML = oh;
   const ws = [0, 1].map((i) => {
     const w = P.weapons[i];
     if (!w) return '<div class="bslot empty" data-slot="' + i + '"><span class="bk">' + (i + 1) + '</span><b>ว่าง</b><small>หาปืนบนพื้นแล้วกด E</small></div>';
     const a = AMMO[w.def.ammo];
-    return '<div class="bslot drag ' + (P.cur === i ? 'on' : '') + '" data-slot="' + i + '" data-drag="gun:' + i + '"><span class="bk">' + (i + 1) + '</span>' + ico('gun:' + w.def.id) + '<b>' + w.def.name + '</b><small>' + w.def.cls + ' · ' + a.name + '</small><div class="bm">' + w.mag + ' / ' + w.def.mag + ' <span style="color:' + a.color + '">(' + P.ammo[w.def.ammo] + ')</span></div><button data-drop="' + i + '">ทิ้งปืน</button></div>';
+    return '<div class="bslot drag ' + (P.cur === i ? 'on' : '') + '" data-slot="' + i + '" data-drag="gun:' + i + '"><span class="bk">' + (i + 1) + '</span>' + ico('gun:' + w.def.id) + '<b>' + w.def.name + '</b><small>' + w.def.cls + ' · ' + a.name + '</small><div class="bm">' + w.mag + ' / ' + w.def.mag + ' <span style="color:' + a.color + '">(' + P.ammo[w.def.ammo] + ')</span></div>' + osock(i, w) + '<button data-drop="' + i + '">ทิ้งปืน</button></div>';
   }).join('') + '<div class="bslot ' + (P.cur === 2 ? 'on' : '') + '"><span class="bk">3</span><b>✊ หมัด</b><small>Melee · 30 dmg</small></div>';
   $('bagWeapons').innerHTML = ws;
   const dg = (n, k) => n > 0 ? ' drag" data-drag="' + k + '"' : ' none"';
@@ -2083,7 +2214,7 @@ function updateAbilities(dt) {
       // each shell whistles down from the sky; only the owner's machine deals the damage
       const by = s.by || labelOf(P), auth = s.auth !== undefined ? s.auth : !s.visualOnly;
       sfx.whistle(p);
-      fx.shell(p, (pp) => { sfx.explosion(1, pp); if (auth) explode(pp, 45, 3.5, by, 'Barrage', true); });
+      fx.shell(p, (pp) => { sfx.explosion(1, pp); boomShake(pp, 0.9); if (auth) explode(pp, 45, 3.5, by, 'Barrage', true); });
     }
     if (s.mesh) { s.mesh.material.opacity = 0.55 + Math.sin(s.t * 10) * 0.25; if (s.inner) s.inner.material.opacity = 0.08 + Math.sin(s.t * 10) * 0.05; }
     if (s.n >= 12 && s.t > 1.2 + 12 * 0.22 + 0.6) { scene.remove(s.mesh); if (s.inner) scene.remove(s.inner); ab.strikes.splice(i, 1); }
@@ -3229,9 +3360,10 @@ function updateHUD(dt) {
   const showLines = P.state === 'alive' && P.ads < 0.6 && !P.sprinting && !P.heal;
   xh.classList.toggle('lines', showLines);
   show('crosshair', P.state === 'alive');
-  const scoped = w.def.zoom >= 2 && P.ads > 0.85 && P.state === 'alive';
+  const wz = weaponZoom(w), scoped = wz >= 2 && P.ads > 0.85 && P.state === 'alive';
   show('scope', scoped);
-  if (scoped) $('scope').classList.toggle('lite', w.def.zoom < 3);
+  if (scoped) { $('scope').classList.toggle('lite', wz < 3); $('scope').classList.toggle('x8', wz >= 6); }
+  show('reddot', w.optic === 'reddot' && P.ads > 0.75 && P.state === 'alive');
   // vitals
   const knocked = P.state === 'knocked';
   setW('shieldFill', P.shieldMax > 0 ? P.shield / P.shieldMax : 0);
@@ -3453,7 +3585,7 @@ function updateViewmodel(dt) {
   }
   for (const x of P.weapons) if (x) x.model.group.visible = false;
   P.fists.model.group.visible = false;
-  const hidden = P.state !== 'alive' || P.phaseT > 0 || (w.def.zoom >= 2 && P.ads > 0.85);
+  const hidden = P.state !== 'alive' || P.phaseT > 0 || (weaponZoom(w) >= 2 && P.ads > 0.85);
   m.group.visible = !hidden;
   if (w.flashT > 0) { w.flashT -= dt; if (w.flashT <= 0) m.flash.visible = false; }
   if (hidden) return;
@@ -4161,7 +4293,8 @@ if (process.env.DZT_TEST) {
     const hold = () => { if (process.env.DZT_ADS) mouse.r = true; if (process.env.DZT_FIRE) mouse.l = true; };
     setTimeout(() => {
       const s = randomSpawn(); P.pos.copy(s); P.vel.set(0, 0, 0); P.state = 'alive'; P.onGround = true; P.yaw = 0.6; P.pitch = 0.05;
-      const w = makeWeapon(process.env.DZT_GUN); P.weapons[0] = w; P.cur = 0; P.ammo[w.def.ammo] = 100; P.swapT = 0;
+      const w = makeWeapon(process.env.DZT_GUN); P.weapons[0] = w; P.cur = 0; if (process.env.DZT_OPTIC) setOptic(w, process.env.DZT_OPTIC);
+      if (process.env.DZT_SHAKE) setTimeout(() => { const out = []; for (const d of [4, 15, 30, 60]) { shakeT = 0; spawnExplosionFx(new V3(P.pos.x + d, P.pos.y + 1, P.pos.z)); out.push(d + 'm=' + shakeT.toFixed(2)); } shakeT = 0; spawnExplosionFx(new V3(P.pos.x + 4, P.pos.y + 1, P.pos.z)); setTimeout(() => console.log('SHAKE ' + out.join(' ') + ' after0.4s=' + shakeT.toFixed(2) + ' camRz=' + camera.rotation.z.toFixed(3)), 400); }, 1500); P.ammo[w.def.ammo] = 100; P.swapT = 0;
       if (process.env.DZT_INSPECT) setTimeout(() => { P.cur = +process.env.DZT_INSPECT_SLOT || 0; pressed.KeyC = true; }, 300);
       if (process.env.DZT_SHOWCASE) {
         const sc = process.env.DZT_SHOWCASE;
@@ -4201,7 +4334,7 @@ if (process.env.DZT_TEST) {
         }
         if (sc === 'wheel') setTimeout(() => { pressed.KeyG = true; keys.KeyG = true; setTimeout(() => { mouse.dx = 60; }, 400); }, 200);
         if (sc === 'bag') setTimeout(() => {
-          P.weapons[1] = makeWeapon('kestrel'); P.ammo.light = 80; P.ammo.sniper = 12; P.shieldMax = 75; P.shield = 60; openBag();
+          P.weapons[1] = makeWeapon('kestrel'); P.ammo.light = 80; P.ammo.sniper = 12; P.shieldMax = 75; P.shield = 60; P.optics = ['2x', '8x', '4x']; setOptic(P.weapons[0], 'reddot'); openBag();
           if (process.env.DZT_BAGTEST === 'drag') setTimeout(() => {
             const ctr = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
             const pe = (type, el, x, y) => (el || window).dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true }));
@@ -4211,6 +4344,15 @@ if (process.env.DZT_TEST) {
             const sw = P.weapons[0].def.id + '/' + P.weapons[1].def.id;
             const n0 = floorItems.length; drag(document.querySelector('[data-drag="ammo:light"]'), 30, 30);
             drag(document.querySelector('[data-drag="heal:syringe"]'), ...ctr(document.querySelector('[data-drag="heal:medkit"]')));
+            const o0 = P.weapons.map((w) => w && w.optic).join('/') + ' stash=' + P.optics.join(',');
+            drag(document.querySelector('[data-drag="ostash:1"]'), ...ctr(document.querySelector('[data-slot="0"]')));   // 8x onto kestrel (now slot 0 after the gun swap)
+            const o1 = P.weapons.map((w) => w && w.optic).join('/') + ' stash=' + P.optics.join(',');
+            drag(document.querySelector('[data-drag="ostash:0"]'), ...ctr(document.querySelector('[data-slot="0"]')));   // 2x onto kestrel -> swap 8x back
+            const o2 = P.weapons.map((w) => w && w.optic).join('/') + ' stash=' + P.optics.join(',');
+            drag(document.querySelector('[data-drag="osock:1"]'), ...ctr(document.getElementById('bagOptics')));   // reddot off the vanguard into the stash
+            const o3 = P.weapons.map((w) => w && w.optic).join('/') + ' stash=' + P.optics.join(',');
+            const nf = floorItems.length; drag(document.querySelector('[data-drag="ostash:0"]'), 25, 25);   // drop one outside
+            console.log('OPT start=' + o0 + ' | 8x->kestrel ' + o1 + ' | 2x swap ' + o2 + ' | reddot->stash ' + o3 + ' | dropped=' + (floorItems.length - nf) + ' stash=' + P.optics.join(',') + ' zoom0=' + weaponZoom(P.weapons[0]));
             console.log('DRAG swapped=' + sw + ' light=' + P.ammo.light + ' dropped=' + (floorItems.length - n0) + ' syringe=' + P.inv.syringe + ' healing=' + !!P.heal + ' bagOpen=' + P.bagOpen);
           }, 800);
           if (process.env.DZT_BAGTEST) setTimeout(() => {

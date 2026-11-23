@@ -271,6 +271,13 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
 .bcell b { font-size: 20px; } .bcell small { display: block; color: var(--muted); } .bcell em { display: block; font-size: 11px; color: var(--dim); font-style: normal; }
 .bcell.use { cursor: pointer; } .bcell.use:hover { border-color: var(--accent); }
 .bcell { position: relative; } .bcell.none { opacity: .4; }
+.osock { position: absolute; left: 12px; bottom: 8px; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 4px; background: rgba(0,0,0,.35); border: 1px dashed rgba(255,255,255,.25); font-size: 12px; color: var(--muted); }
+.osock.drag { border-style: solid; border-color: rgba(255,255,255,.35); color: var(--text); cursor: grab; }
+.osock .bico { width: 44px; height: 24px; margin: 0; position: static; }
+.bslot { padding-bottom: 46px; }
+#bagOptics { min-height: 64px; padding: 4px; border: 1px dashed transparent; }
+#bagOptics.dropok { border-color: var(--accent); background: var(--accent-soft); }
+#bagOptics .oempty { display: flex; align-items: center; justify-content: center; min-height: 92px; }
 .bico { display: block; width: 100%; height: 58px; object-fit: contain; margin: 0 0 4px; pointer-events: none; filter: drop-shadow(0 3px 4px rgba(0,0,0,.5)); }
 .bslot .bico { position: absolute; right: 10px; top: 4px; width: 50%; height: 70px; margin: 0; }
 .bslot.drag, .bcell.drag { cursor: grab; } .bslot.drag:hover, .bcell.drag:hover { border-color: var(--accent); }
@@ -302,6 +309,10 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
 #scope { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 0, transparent 34vh, #000 34.2vh); }
 #scope::before, #scope::after { content: ''; position: absolute; background: #000; }
 #scope::before { left: 50%; top: 16vh; bottom: 16vh; width: 1px; } #scope::after { top: 50%; left: calc(50% - 34vh); right: calc(50% - 34vh); height: 1px; }
+#reddot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #ff3a3a; box-shadow: 0 0 6px 2px rgba(255,40,40,.75); }
+#scope.x8 { background: radial-gradient(circle at center, transparent 0, transparent 40vh, #000 40.2vh); }
+#scope.x8::before { top: 10vh; bottom: 10vh; width: 2px; margin-left: -1px; background: linear-gradient(#000 0 40%, transparent 40% 49.4%, #000 49.4% 50.6%, transparent 50.6% 60%, #000 60%); }
+#scope.x8::after { left: calc(50% - 40vh); right: calc(50% - 40vh); height: 2px; margin-top: -1px; background: linear-gradient(90deg, #000 0 40%, transparent 40% 49.4%, #000 49.4% 50.6%, transparent 50.6% 60%, #000 60%); }
 #scope.lite { background: radial-gradient(circle at center, transparent 0, transparent 44vh, rgba(0,0,0,0.35) 44.5vh, rgba(0,0,0,0.6) 70vh); }
 #scope.lite::before { left: calc(50% - 44vh); top: calc(50% - 44vh); width: 88vh; height: 88vh; bottom: auto; border-radius: 50%; background: none; border: 3px solid rgba(15,18,22,0.85); box-sizing: border-box; }
 #scope.lite::after { left: calc(50% - 1px); top: calc(50% + 6px); width: 2px; height: 10vh; right: auto; background: rgba(255,60,60,0.75); }
@@ -446,6 +457,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
   <div id="stimOverlay" class="ovl"></div>
   <div id="flash"></div>
   <div id="scope" style="display:none"></div>
+  <div id="reddot" style="display:none"></div>
   <div id="crosshair" class="lines"><i class="d"></i><i class="l"></i><i class="r"></i><i class="t"></i><i class="b"></i></div>
   <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
   <div id="indicators"></div>
@@ -497,6 +509,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
   <div class="win-h"><div><div class="eyebrow">Inventory</div><h1>กระเป๋า</h1></div><div class="sp"></div><span class="muted" style="font-size:13px"><kbd>Tab</kbd> / <kbd>Esc</kbd> ปิด · คลิกยาเพื่อใช้ · ลากปืนสลับช่อง · ลากของออกนอกกรอบ = ทิ้ง (<kbd>Shift</kbd> = ทิ้งทีละชิ้น)</span></div>
   <div class="win-b">
     <h3>อาวุธ</h3><div id="bagWeapons"></div>
+    <h3>ของแต่งปืน <small class="muted" style="font-weight:400">ลากสโคปใส่ปืน · สลับระหว่างปืน · ลากกลับมาเก็บ · ลากออกนอกกรอบ = ทิ้ง</small></h3><div class="bgrid" id="bagOptics"></div>
     <div class="row" style="align-items:flex-start;gap:20px"><div style="flex:1"><h3>กระสุน</h3><div class="bgrid" id="bagAmmo"></div></div><div><h3>เกราะ</h3><div class="bgrid" id="bagArmor"></div></div></div>
     <div class="row" style="align-items:flex-start;gap:20px"><div style="flex:1"><h3>ยา / ชิลด์</h3><div class="bgrid" id="bagHeals"></div></div><div><h3>ระเบิด</h3><div class="bgrid" id="bagNades"></div></div></div>
     <div class="bdrop">ปล่อยเพื่อทิ้งลงพื้น</div>

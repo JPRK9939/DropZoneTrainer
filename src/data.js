@@ -6,8 +6,8 @@ const WEAPONS = {
   vanguard: { id: 'vanguard', ammo: 'light', name: 'Vanguard', cls: 'Assault Rifle', auto: true, rpm: 660, dmg: 14, head: 1.75, mag: 28, reload: 2.3, speed: 560, hip: 2.6, ads: 0.12, pellets: 1, zoom: 1.35, adsTime: 0.22, move: 1.0, rv: 0.5, rh: 0.22, rFreq: 0.55, rFirst: 1.5, color: 0x3c4a5a, len: 0.62, snd: 'ar' },
   hornet: { id: 'hornet', ammo: 'light', name: 'Hornet', cls: 'SMG', auto: true, rpm: 900, dmg: 11, head: 1.5, mag: 25, reload: 1.8, speed: 450, hip: 2.0, ads: 0.3, pellets: 1, zoom: 1.2, adsTime: 0.17, move: 1.06, rv: 0.36, rh: 0.3, rFreq: 0.9, rFirst: 1.3, color: 0x5a3c5a, len: 0.45, snd: 'smg' },
   breaker: { id: 'breaker', ammo: 'shells', name: 'Breaker', cls: 'Shotgun', auto: false, rpm: 70, dmg: 11, head: 1.25, mag: 5, reload: 2.8, speed: 360, hip: 4.5, ads: 3.0, pellets: 9, zoom: 1.15, adsTime: 0.2, move: 1.0, rv: 4.0, rh: 0.6, rFreq: 1, rFirst: 1, color: 0x6a4a2a, len: 0.7, snd: 'sg' },
-  ranger: { id: 'ranger', ammo: 'heavy', name: 'Ranger', cls: 'Marksman', auto: false, rpm: 220, dmg: 36, head: 1.85, mag: 12, reload: 2.6, speed: 650, hip: 3.5, ads: 0.05, pellets: 1, zoom: 2.2, adsTime: 0.28, move: 0.95, rv: 1.2, rh: 0.25, rFreq: 1.3, rFirst: 1, color: 0x2f4f3a, len: 0.8, snd: 'dmr' },
-  kestrel: { id: 'kestrel', ammo: 'sniper', name: 'Kestrel', cls: 'Sniper', auto: false, rpm: 50, dmg: 85, head: 2.1, mag: 5, reload: 3.4, speed: 720, hip: 7, ads: 0, pellets: 1, zoom: 4.0, adsTime: 0.35, move: 0.9, rv: 3.5, rh: 0.4, rFreq: 1, rFirst: 1, color: 0x353535, len: 0.95, snd: 'sniper' },
+  ranger: { id: 'ranger', ammo: 'heavy', name: 'Ranger', cls: 'Marksman', auto: false, rpm: 220, dmg: 36, head: 1.85, mag: 12, reload: 2.6, speed: 650, hip: 3.5, ads: 0.05, pellets: 1, zoom: 1.45, adsTime: 0.28, move: 0.95, rv: 1.2, rh: 0.25, rFreq: 1.3, rFirst: 1, color: 0x2f4f3a, len: 0.8, snd: 'dmr' },
+  kestrel: { id: 'kestrel', ammo: 'sniper', name: 'Kestrel', cls: 'Sniper', auto: false, rpm: 50, dmg: 85, head: 2.1, mag: 5, reload: 3.4, speed: 720, hip: 7, ads: 0, pellets: 1, zoom: 1.5, adsTime: 0.35, move: 0.9, rv: 3.5, rh: 0.4, rFreq: 1, rFirst: 1, color: 0x353535, len: 0.95, snd: 'sniper' },
   titan: { id: 'titan', ammo: 'heavy', name: 'Titan', cls: 'LMG', auto: true, rpm: 600, dmg: 16, head: 1.6, mag: 45, reload: 3.2, speed: 520, hip: 3.5, ads: 0.25, pellets: 1, zoom: 1.4, adsTime: 0.3, move: 0.9, rv: 0.62, rh: 0.34, rFreq: 0.4, rFirst: 1.3, color: 0x4a4a30, len: 0.78, snd: 'lmg' },
   pike: { id: 'pike', ammo: 'light', name: 'Pike', cls: 'Pistol', auto: false, rpm: 420, dmg: 18, head: 1.6, mag: 14, reload: 1.4, speed: 420, hip: 1.6, ads: 0.2, pellets: 1, zoom: 1.15, adsTime: 0.14, move: 1.08, rv: 0.9, rh: 0.3, rFreq: 1.7, rFirst: 1, color: 0x505860, len: 0.3, snd: 'pistol' },
 };
@@ -97,4 +97,11 @@ const ARMOR_NAMES = { 50: 'White Armor', 75: 'Blue Armor', 100: 'Purple Armor' }
 
 const SHIELD_COLORS = { 50: '#e8e8e8', 75: '#3aa0ff', 100: '#b05cff', 125: '#ff4040' };
 
-module.exports = { AMMO, ARMOR_NAMES, WEAPONS, LEGENDS, DIFFS, BOT_GUNS, ITEMS, SHIELD_COLORS, recoilKick };
+// gun optics (attachments): looted from the floor, dragged onto guns in the bag. 8x fits snipers only.
+const OPTICS = {
+  reddot: { name: 'Red Dot', short: 'RD', zoom: 1.45, color: '#ff4a4a' },
+  '2x': { name: '2x Scope', short: '2x', zoom: 2.0, color: '#4ad0ff' },
+  '4x': { name: '4x Scope', short: '4x', zoom: 4.0, color: '#b06bff' },
+  '8x': { name: '8x Sniper Scope', short: '8x', zoom: 8.0, color: '#ffd24a', only: ['kestrel'] },
+};
+module.exports = { OPTICS, AMMO, ARMOR_NAMES, WEAPONS, LEGENDS, DIFFS, BOT_GUNS, ITEMS, SHIELD_COLORS, recoilKick };
