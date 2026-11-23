@@ -35,7 +35,7 @@ function serverFromAddr(input) {
   else ws = 'wss://' + a;
   return { ws, http: ws.replace(/^ws/i, 'http') };
 }
-const DEF_SET = { sens: 1.5, adsMult: 1.0, fov: 90, volume: 0.6, fpsCap: 0, shadows: 'normal', showFps: true, autoSprint: false, xhair: '#7dffb0', name: 'Player', lastIp: '', lastServer: '', port: 7777, roomName: '', roomPw: '' };
+const DEF_SET = { sens: 1.5, adsMult: 1.0, fov: 90, volume: 0.6, music: 0.5, fpsCap: 0, shadows: 'normal', showFps: true, autoSprint: false, xhair: '#7dffb0', name: 'Player', lastIp: '', lastServer: '', port: 7777, roomName: '', roomPw: '' };
 const settings = Object.assign({}, DEF_SET);
 try { Object.assign(settings, JSON.parse(localStorage.getItem('dzt_settings') || '{}')); } catch (e) { }
 const saveSettings = () => { try { localStorage.setItem('dzt_settings', JSON.stringify(settings)); } catch (e) { } };
@@ -87,7 +87,7 @@ const fx = SkillFx.create(scene, world);
 world.build();
 world.mergeStatic();
 const sfx = new Sfx();
-sfx.setVolume(settings.volume);
+sfx.setVolume(settings.volume); sfx.setMusicVolume(settings.music); sfx.init(); // start decoding the sound bank while the menu is up
 
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
@@ -652,6 +652,7 @@ function startMatch(cfg) {
   $('hud').style.display = 'block';
   buildHudStatic();
   lockPointer();
+  sfx.music('match'); sfx.matchStart();
   toast('กระโดดร่ม! ก้มหน้าเพื่อดิ่งเร็วขึ้น', 3);
 }
 
@@ -678,6 +679,7 @@ function endMatch(win, winnerName, final = mode === 'solo') {
   if (match.over) { if (final) finalizeMatch(win, winnerName); return; }
   match.over = true;
   state = 'over';
+  sfx.ambientOff(); sfx.music(win ? 'victory' : 'defeat');
   if (document.pointerLockElement) document.exitPointerLock();
   const acc = match.shots ? (match.hits / match.shots * 100) : 0;
   const hs = match.hits ? (match.heads / match.hits * 100) : 0;
@@ -741,7 +743,7 @@ function updatePlayer(dt) {
   if (wheel.open) {
     wheel.vx += mouse.dx; wheel.vy += mouse.dy; mouse.dx = mouse.dy = 0;
     const L = Math.hypot(wheel.vx, wheel.vy);
-    if (L > 18) { wheel.sel = wheelPick(); if (L > 120) { wheel.vx *= 120 / L; wheel.vy *= 120 / L; } renderWheel(); }
+    if (L > 18) { const ps = wheel.sel; wheel.sel = wheelPick(); if (ps !== wheel.sel) sfx.wheelTick(); if (L > 120) { wheel.vx *= 120 / L; wheel.vy *= 120 / L; } renderWheel(); }
   }
   const k = 0.022 * settings.sens * DEG * lerp(1, sensScale * settings.adsMult, P.ads);
   P.yaw -= mouse.dx * k; P.pitch -= mouse.dy * k;
@@ -818,7 +820,7 @@ function updateKnocked(dt) {
     P.revT += dt;
     if (P.revT >= 5) {
       P.state = 'alive'; P.selfRevUsed = true; P.hp = 30; P.shield = 0; P.revT = 0;
-      toast('ชุบตัวเองสำเร็จ! (ใช้สิทธิ์ของชีวิตนี้แล้ว)', 2.5); sfx.heal();
+      toast('ชุบตัวเองสำเร็จ! (ใช้สิทธิ์ของชีวิตนี้แล้ว)', 2.5); sfx.revive();
       netFeed(`${P.name} ชุบตัวเองสำเร็จ`);
     }
   } else P.revT = 0;
@@ -851,7 +853,7 @@ function updateMovement(dt) {
     P.wasGround = false;
     world.moveBody(P, dt);
     if (P.onGround) {
-      P.state = 'alive'; P.spawnProtect = now + 1.5; sfx.land(); P.landDip = 0.25;
+      P.state = 'alive'; P.spawnProtect = now + 1.5; sfx.land(null, 1, true); P.landDip = 0.25;
       P.vel.x *= 0.3; P.vel.z *= 0.3;
       toast('ลงจอดแล้ว — สู้!', 1.8);
     }
@@ -879,7 +881,7 @@ function updateMovement(dt) {
   // ---- slide / crouch
   if (!knocked) {
     if (grounded && !P.sliding && crouchHeld && hspd > 5.4 && (crouchPressed || P.justLanded)) {
-      P.sliding = true;
+      P.sliding = true; sfx.slide();
       if (now >= P.slideReady) { const ns = Math.min(hspd + 3.0, 10.8); P.vel.x *= ns / hspd; P.vel.z *= ns / hspd; P.slideReady = now + 1.6; }
     }
     if (P.sliding && (!crouchHeld || (grounded && hspd < 3.4))) P.sliding = false;
@@ -893,7 +895,7 @@ function updateMovement(dt) {
 
   // ---- jump
   let jumped = false;
-  if (pressed.Space && grounded && !knocked) { P.vel.y = 7.1; P.sliding = false; jumped = true; }
+  if (pressed.Space && grounded && !knocked) { P.vel.y = 7.1; P.sliding = false; jumped = true; sfx.jump(); }
 
   if (grounded && !jumped) {
     if (P.sliding) {
@@ -979,7 +981,7 @@ function switchWeapon(i) {
   const old = curW(); if (old) { old.reloadT = 0; old.model.group.visible = false; }
   P.cur = i; P.swapT = i === 2 ? 0.15 : 0.32; P.heal = null;
   curW().model.group.visible = true;
-  sfx.click();
+  sfx.draw();
 }
 function trySwitch(i) { if (!P.weapons[i]) { toast('ช่อง ' + (i + 1) + ' ว่าง — หาปืนบนพื้นแล้วกด E', 1.2); return; } switchWeapon(i); }
 function startReload(w) {
@@ -987,7 +989,7 @@ function startReload(w) {
   if (P.ammo[w.def.ammo] <= 0) { toast('ไม่มี ' + AMMO[w.def.ammo].name, 1); return false; }
   w.reloadT = w.def.reload * (P.legend.id === 'blitz' ? 0.75 : 1);
   w.reloadMax = w.reloadT;
-  sfx.reload();
+  sfx.reload(w.def.snd);
   return true;
 }
 function finishReload(w) { const take = Math.min(w.def.mag - w.mag, P.ammo[w.def.ammo]); w.mag += take; P.ammo[w.def.ammo] -= take; }
@@ -1019,7 +1021,7 @@ function updateWeapon(dt) {
     if (P.heal) { if (mouse.lp) { P.heal = null; toast('ยกเลิกการใช้ไอเทม', 1); } }
     else if (w.reloadT <= 0 && P.swapT <= 0 && now >= w.nextShot) {
       if (w.mag > 0) fire(w);
-      else if (mouse.lp && !startReload(w)) sfx.click();
+      else if (mouse.lp && !startReload(w)) sfx.dry();
     }
   }
   if (!mouse.l && now - w.lastShot > 0.32) w.shotIdx = 0;
@@ -1150,6 +1152,7 @@ function updateBullets(dt) {
       bullets.splice(i, 1);
     } else if (wh) {
       spawnPuff(end, 0xbbbbbb, 0.07, 0.25);
+      if ((updateBullets.n = (updateBullets.n || 0) + 1) % 2 === 0) sfx.impact(end, false);
       bullets.splice(i, 1);
     } else {
       b.p.copy(end); b.life += dt;
@@ -1215,6 +1218,7 @@ function knockBot(b, attacker) {
   b.state = 'knocked'; b.hp = 0; b.shield = 0; b.knockHP = 100;
   b.revT = 0; b.bleed = b.selfRevUsed ? 25 : 60;
   b.reviveDelay = rand(0.6, 1.8);
+  sfx.botDown(b.pos);
   addFeed(`${nameOfLabel(attacker)} 🔻 ${b.name}`, attacker === labelOf(P) ? 'me' : '');
   credit(attacker, 'knock');
 }
@@ -1224,6 +1228,7 @@ function killBot(b, attacker) {
   b.respawnT = 4;
   b.mesh.g.visible = false; b.mesh.bar.visible = false;
   spawnDeathDrop(b.pos.clone(), b.color, botContents(b));
+  sfx.botDown(b.pos);
   addFeed(`${nameOfLabel(attacker)} ☠ ${b.name}${b.lives > 0 ? ` (เหลือ ${b.lives} ชีวิต)` : ' — ตกรอบ'}`, attacker === labelOf(P) ? 'me' : '');
   credit(attacker, 'kill');
 }
@@ -1279,7 +1284,7 @@ function killLocal(by) {
   P.state = P.lives > 0 ? 'dead' : 'out';
   P.respawnT = 4;
   P.grapple = null; P.heal = null;
-  sfx.knock();
+  sfx.death();
   netFeed(`${nameOfLabel(by)} ☠ ${P.name}${P.lives > 0 ? ` (เหลือ ${P.lives} ชีวิต)` : ' — ตกรอบ'}`);
   if (by && by[0] === 'h') credit(by, 'kill');
   if (P.lives <= 0) {
@@ -1298,7 +1303,7 @@ function startHeal(id) {
   if (it.sh && P.shieldMax <= 0) { toast('ยังไม่มีเกราะ — หา Armor บนพื้นก่อน', 1.2); return; }
   if (it.sh && P.shield >= P.shieldMax) { toast('ชิลด์เต็มแล้ว', 1); return; }
   if (P.nadeEquip) unequipNade();
-  P.heal = { id, t: 0, dur: it.dur * (P.legend.id === 'mend' ? 0.7 : 1) };
+  P.heal = { id, t: 0, dur: it.dur * (P.legend.id === 'mend' ? 0.7 : 1) }; sfx.healStart(id);
   curW().reloadT = 0;
 }
 function updateHeal(dt) {
@@ -1353,7 +1358,7 @@ function tryLoot() {
   }
   if (!got.length) { toast('ช่องเก็บเต็ม', 1); return; }
   if (Object.values(b.loot).every((v) => v <= 0)) { b.looted = true; b.edges.material.color.setHex(0x666666); }
-  toast(got.join('  '), 1.6, 'loot'); sfx.click();
+  toast(got.join('  '), 1.6, 'loot'); sfx.loot();
 }
 function updateLootBoxes(dt) {
   for (let i = lootBoxes.length - 1; i >= 0; i--) {
@@ -1576,7 +1581,7 @@ function tryPickup() {
     P.shieldMax = it.key; P.shield = it.key;
     toast('ใส่ ' + ARMOR_NAMES[it.key], 1.2, 'loot');
   }
-  sfx.click();
+  if (it.kind !== 'gun') sfx.pickup(it.kind === 'ammo' ? 'ammo' : 'item');
 }
 function dropWeapon(slot) {
   const w = P.weapons[slot]; if (!w) return;
@@ -1617,12 +1622,12 @@ function spawnDeathDrop(pos, color, list) { const box = spawnLootBox(pos, color,
 let bagT = 0;
 function openBag() {
   if (!P || (P.state !== 'alive' && P.state !== 'knocked')) return;
-  P.bagOpen = true; renderBag(); $('bag').style.display = 'flex';
+  P.bagOpen = true; renderBag(); $('bag').style.display = 'flex'; sfx.bag();
   if (document.pointerLockElement) document.exitPointerLock();
 }
 function closeBag() {
   if (!P) return;
-  P.bagOpen = false; $('bag').style.display = 'none';
+  P.bagOpen = false; $('bag').style.display = 'none'; sfx.bag();
   if (state === 'playing') lockPointer();
 }
 function renderBag() {
@@ -1817,7 +1822,7 @@ function updateNades(dt) {
     // physics in small steps, per axis, bouncing off world boxes
     const steps = 3, h = dt / steps;
     for (let k = 0; k < steps; k++) {
-      if (stepNadePhys(n.pos, n.vel, h)) sfx.land(n.pos, 0.35);
+      if (stepNadePhys(n.pos, n.vel, h)) sfx.nadeBounce(n.pos);
     }
     n.mesh.rotation.x += n.spin.x * dt; n.mesh.rotation.z += n.spin.z * dt; n.spin.multiplyScalar(Math.exp(-dt * 1.5));
     n.led.visible = Math.sin(n.t * (n.t > NADES[n.kind].fuse - 0.8 ? 40 : 14)) > 0;
@@ -1847,7 +1852,7 @@ function equipNade(kind) {
     kind = any;
   }
   P.nadeEquip = kind; P.lastNade = kind; P.nadeAim = false; P.nadeBlockAim = !!mouse.l;
-  P.heal = null; P.inspectT = 0; P.ads = 0; sfx.click();
+  P.heal = null; P.inspectT = 0; P.ads = 0; sfx.draw();
 }
 function unequipNade() { P.nadeEquip = null; P.nadeAim = false; if (act.aimLine) act.aimLine.visible = act.marker.visible = false; }
 function openWheel(type) {
@@ -1859,7 +1864,7 @@ function openWheel(type) {
   el.className = type === 'heal' ? 'four' : '';
   el.innerHTML = wheel.opts.map((o) => '<div class="nw-opt' + (o.n ? '' : ' empty') + '" data-k="' + o.k + '" style="--a:' + o.a + 'deg"><i style="background:' + o.color + '"></i><b>' + o.name + '</b>' + (o.sub ? '<em>' + o.sub + '</em>' : '') + '<span>× ' + o.n + '</span></div>').join('') +
     '<div class="nw-center"><small>ชี้เมาส์เพื่อเลือก</small><b id="nwSel"></b><small>' + (type === 'nade' ? 'ปล่อย G = ถือ' : 'ปล่อย 4 = ใช้') + '</small></div>';
-  el.style.display = 'block';
+  el.style.display = 'block'; sfx.wheelOpen();
   renderWheel();
 }
 function closeWheel() { wheel.open = false; $('nadeWheel').style.display = 'none'; }
@@ -1903,7 +1908,7 @@ function nadeInput(dt) {
   if (P.nades[P.nadeEquip] <= 0) { unequipNade(); return; }
   if (!mouse.l) P.nadeBlockAim = false;
   const rPressed = mouse.r && !P.prevR; P.prevR = mouse.r;
-  if (!P.nadeAim && mouse.l && !P.nadeBlockAim && !wheel.open) { P.nadeAim = true; sfx.click(); }
+  if (!P.nadeAim && mouse.l && !P.nadeBlockAim && !wheel.open) { P.nadeAim = true; sfx.nadePin(); }
   if (P.nadeAim && rPressed) { P.nadeAim = false; P.nadeBlockAim = true; toast('ยกเลิกการขว้าง', 0.8); }
   if (P.nadeAim && !mouse.l) { P.nadeAim = false; const k = P.nadeEquip; throwNade(k); unequipNade(); if (P.nades[k] > 0) P.lastNade = k; }
   // aim preview: same physics as the real throw, with bounces
@@ -1957,7 +1962,7 @@ function throwNade(kind) {
   P.nades[kind]--; P.nadeCd = 0.4; P.throwT = 0.4; P.inspectT = 0;
   const { pos, vel } = nadeLaunch();
   spawnNade(kind, pos, vel, labelOf(P), true);
-  sfx.reload();
+  sfx.nadeThrow();
   if (net) net.send({ t: 'nade', k: kind, p: [r2(pos.x), r2(pos.y), r2(pos.z)], v: [r2(vel.x), r2(vel.y), r2(vel.z)], by: labelOf(P) });
 }
 // smoke: a big soft particle cloud that blocks vision (incl. bots' line of sight) for 15 s
@@ -1978,7 +1983,7 @@ function spawnSmoke(p) {
   const mat = new THREE.PointsMaterial({ color: 0xb9c1c8, size: 5.5, map: softTex(), transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true });
   const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; scene.add(pts);
   smokes.push({ pos: p, r: 6.5, born: now, until: now + 15, pts, seeds });
-  sfx.shieldBreak();
+  sfx.smoke(p);
 }
 function updateSmokes(dt) {
   for (let i = smokes.length - 1; i >= 0; i--) {
@@ -2301,6 +2306,7 @@ function botShoot(b, T, dist, spec, diff) {
     }
   }
   spawnTracer(muzzle, end, 0xff7040, 0.06, 0.022);
+  if (!hit && T.kind === 'local' && Math.random() < 0.6) sfx.whiz(chest.clone().lerp(end, 0.12));
   const camD = muzzle.distanceTo(camera.position);
   if (camD < 250) sfx.shot(spec.snd, 0.8, muzzle);
   if (mode === 'host') match.tr.push([r2(muzzle.x), r2(muzzle.y), r2(muzzle.z), r2(end.x), r2(end.y), r2(end.z), spec.snd]);
@@ -2693,7 +2699,7 @@ function ringHurtLocal(amt) {
     P.knockHP -= amt; logDamage('ring', amt, 'วงบีบ', false, null);
     if (P.knockHP <= 0) killLocal('ring');
   } else return;
-  P.dmgFlash = 0.2; sfx.hurt();
+  P.dmgFlash = 0.2; sfx.ringHurt();
 }
 function ringHurtBot(b, amt) {
   if (b.state === 'alive') { b.hp -= amt; if (b.hp <= 0) knockBot(b, b.lastAttacker && now - b.lastHitT < 8 ? b.lastAttacker : 'ring'); }
@@ -2714,7 +2720,7 @@ function updateRing(dt) {
   if (ring.idx !== ringPrevIdx || ring.phase !== ringPrevPhase) {
     if (ringPrevIdx >= 0) {
       if (ring.phase === 'wait') toast('วงรอบที่ ' + (ring.idx + 1) + ' — วงถัดไปถูกกำหนดแล้ว (ดูแผนที่) จะบีบใน ' + Math.ceil(ring.left) + ' วิ', 3, 'bad');
-      else if (ring.phase === 'shrink') toast('⚠ วงกำลังบีบ! ดาเมจนอกวง ' + ring.dmg + '/วิ', 2.5, 'bad');
+      else if (ring.phase === 'shrink') sfx.ringWarn(), toast('⚠ วงกำลังบีบ! ดาเมจนอกวง ' + ring.dmg + '/วิ', 2.5, 'bad');
       else if (ring.phase === 'closed') toast('วงปิดสนิทแล้ว!', 2.5, 'bad');
     }
     ringPrevIdx = ring.idx; ringPrevPhase = ring.phase;
@@ -3103,7 +3109,7 @@ function inspectPose(t) {
 function startInspect() {
   if (P && P.nadeEquip) return;
   if (!P || P.state !== 'alive' || P.heal || P.ads > 0.2 || P.swapT > 0 || curW().reloadT > 0) return;
-  P.inspectT = INSPECT_DUR;
+  P.inspectT = INSPECT_DUR; sfx.inspect();
 }
 function updateViewmodel(dt) {
   if (!act.hR) initActRig();
@@ -3179,6 +3185,43 @@ function updateViewmodel(dt) {
 // =====================================================================
 let menuT = 0;
 const _lsF = new V3(), _lsU = new V3();
+// zone ambience: each loop fades in near its zone; wind rises with altitude, rushing air while skydiving
+let ambT = 0;
+function updateAmbience(dt) {
+  if (!P || !sfx.ctx || !match || match.over) return;
+  const x = camera.position.x, z = camera.position.z, y = camera.position.y;
+  const hi = clamp((y - 25) / 60, 0, 1), lo = 1 - hi;
+  const near = (cx, cz, r, fade = 45) => clamp(1 - (Math.hypot(x - cx, z - cz) - r) / fade, 0, 1) * lo;
+  sfx.ambient('amb_wind', 0.3 + hi * 0.5);
+  sfx.ambient('amb_city', near(0, 0, 100, 60) * 0.55);
+  sfx.ambient('amb_jungle', near(-165, 0, 35));
+  sfx.ambient('amb_alien', near(165, 0, 30));
+  sfx.ambient('amb_water', near(0, 172, 30, 35));
+  sfx.ambient('amb_hum', near(152, 145, 20, 35));
+  sfx.ambient('amb_neon', near(150, -150, 18, 25) * 0.8);
+  sfx.ambient('amb_crowd', near(-150, -150, 25, 30));
+  let fd = 99; for (const fs of world.fireSpots || []) { const d = Math.hypot(x - fs[0], z - fs[2]); if (d < fd) fd = d; }
+  sfx.ambient('amb_fire', clamp(1 - fd / 14, 0, 1) * 0.8);
+  const sky = P.state === 'sky' || (P.state === 'alive' && !P.onGround && P.vel.y < -18);
+  sfx.ambient('skydive_wind', sky ? clamp(Math.hypot(P.vel.x, P.vel.y, P.vel.z) / 45, 0.35, 1) : 0);
+  if ((ambT -= dt) <= 0) { ambT = 0.5; if (ring.idx >= 4 || aliveCount() <= 5) sfx.music('final'); }
+}
+let uiHoverEl = null;
+document.addEventListener('mouseover', (e) => {
+  const b = e.target.closest && e.target.closest('button, .lcard, .room, .wcard');
+  if (b && b !== uiHoverEl && !b.disabled) sfx.ui('hover');
+  uiHoverEl = b || null;
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('button, .lcard, .room');
+  if (!b || b.disabled) return;
+  sfx.init();
+  const id = (b.id || '').toLowerCase(), t = b.textContent || '';
+  const kind = b.classList.contains('lcard') ? 'select'
+    : /back|cancel|close|quit|leave|menu/.test(id) || /กลับ|ยกเลิก|ปิด|ออก/.test(t) ? 'back'
+    : /start|play|create|join|ready|resume|rematch|go/.test(id) || /เริ่ม|เล่น|เข้าร่วม|สร้าง|พร้อม/.test(t) ? 'confirm' : 'click';
+  sfx.ui(kind);
+}, true);
 const PROF = process.env.DZT_PROF ? {} : null;
 const pf = (k, t0) => { if (PROF) PROF[k] = (PROF[k] || 0) + performance.now() - t0; };
 function update(dt) {
@@ -3196,6 +3239,7 @@ function update(dt) {
   { const t0 = performance.now(); updateRing(dt); pf('updateRing', t0); }
   camera.getWorldDirection(_lsF); _lsU.set(0, 1, 0).applyQuaternion(camera.quaternion);
   sfx.setListener(camera.position, _lsF, _lsU);
+  updateAmbience(dt);
   { const t0 = performance.now(); netTick(dt); pf('netTick', t0); }
   { const t0 = performance.now(); checkWin(); pf('checkWin', t0); }
   { const t0 = performance.now(); updateViewmodel(dt); pf('updateViewmodel', t0); }
@@ -3250,6 +3294,7 @@ function loop(t) {
 const screens = ['mainMenu', 'setup', 'online', 'lobby', 'settings', 'controls', 'pause', 'over'];
 let settingsReturn = 'mainMenu', setupMode = 'solo';
 function showScreen(id) {
+  if (state === 'menu' && id) { sfx.music('lobby'); sfx.ambientOff(); }
   for (const s of screens) $(s).style.display = s === id ? 'flex' : 'none';
   $('menuBg').style.display = id && id !== 'pause' && id !== 'over' ? 'block' : 'none';
 }
@@ -3268,7 +3313,7 @@ function buildSetup(kind) {
   $('roomName').value = settings.roomName || ''; $('roomName').placeholder = 'ห้องของ ' + settings.name; $('roomPw').value = settings.roomPw || '';
   // legends
   $('legendGrid').innerHTML = LEGENDS.map((l) => `<div class="lcard ${l.id === loadout.legend ? 'sel' : ''}" data-id="${l.id}" style="--c:${l.color}"><div class="lic">${l.icon}</div><div class="ln">${l.name}</div><div class="lr">${l.role}</div></div>`).join('');
-  for (const el of document.querySelectorAll('.lcard')) el.onclick = () => { loadout.legend = el.dataset.id; sfx.init(); sfx.click(); buildSetup(setupMode); };
+  for (const el of document.querySelectorAll('.lcard')) el.onclick = () => { loadout.legend = el.dataset.id; buildSetup(setupMode); };
   const L = legendOf(loadout.legend);
   showLegendPreview(L);
   $('legendInfo').innerHTML = `<h2 style="color:${L.color}">${L.name} <small>${L.role}</small></h2><p class="lore">${L.lore}</p>
@@ -3384,7 +3429,7 @@ function buildSettings(ret) {
     `<label class="srow"><span>จำกัด FPS</span><select id="fpsSel">${[0, 60, 120, 144, 165, 240].map((v) => `<option value="${v}" ${+settings.fpsCap === v ? 'selected' : ''}>${v === 0 ? 'ไม่จำกัด' : v}</option>`).join('')}</select></label>
     <label class="srow"><span>แสดง FPS</span><input type="checkbox" id="fpsChk" ${settings.showFps ? 'checked' : ''}></label>
     <label class="srow"><span>สีเป้าเล็ง</span><input type="color" id="xhCol" value="${settings.xhair}"></label>` +
-    grp('เสียง') + rng(['volume', 'ความดัง', 0, 1, 0.05]) +
+    grp('เสียง') + rng(['volume', 'ความดัง', 0, 1, 0.05]) + rng(['music', 'เพลง', 0, 1, 0.05]) +
     grp('การเล่น') +
     `<label class="srow"><span>วิ่งอัตโนมัติ<small>วิ่งตลอดโดยไม่ต้องกด Shift</small></span><input type="checkbox" id="asChk" ${settings.autoSprint ? 'checked' : ''}></label>
     <label class="srow"><span>พอร์ตเซิร์ฟเวอร์<small>ใช้ตอนเปิดเซิร์ฟเวอร์บนเครื่องนี้ (ค่าเริ่มต้น 7777)</small></span><span></span><input type="number" id="portIn" value="${settings.port}" min="1024" max="65535" class="num"></label></div>`;
@@ -3392,6 +3437,7 @@ function buildSettings(ret) {
     const k = el.dataset.k; settings[k] = +el.value;
     for (const o of document.querySelectorAll(`#setRows input[data-k="${k}"]`)) if (o !== el) o.value = el.value;
     if (k === 'volume') sfx.setVolume(settings.volume);
+    if (k === 'music') sfx.setMusicVolume(settings.music);
     saveSettings();
   };
   $('fpsSel').onchange = () => { settings.fpsCap = +$('fpsSel').value; saveSettings(); };
@@ -3504,7 +3550,7 @@ function startJoin(j) { pendingJoin = j; buildSetup('ojoin'); }
 $('btnPwOk').onclick = () => { if (!pendingJoin) return; const pw = $('pwInput').value; if (!pw) { $('pwInput').focus(); return; } $('pwBox').style.display = 'none'; startJoin({ ...pendingJoin, pw }); };
 $('pwInput').onkeydown = (e) => { if (e.key === 'Enter') $('btnPwOk').onclick(); };
 $('btnPwCancel').onclick = () => { $('pwBox').style.display = 'none'; pendingJoin = null; };
-$('btnCreateRoom').onclick = () => { if (!srv.ok) { toast('เข้าเซิร์ฟเวอร์ก่อน', 1.5); return; } sfx.click(); buildSetup('host'); };
+$('btnCreateRoom').onclick = () => { if (!srv.ok) { toast('เข้าเซิร์ฟเวอร์ก่อน', 1.5); return; } buildSetup('host'); };
 $('btnJoinCode').onclick = () => {
   const code = $('codeInput').value.trim().toUpperCase();
   if (!/^[A-Z0-9]{4,6}$/.test(code)) { toast('ใส่รหัสห้อง 5 ตัว เช่น K7QX2', 2); $('codeInput').focus(); return; }
@@ -3651,6 +3697,23 @@ if (process.env.DZT_TEST) {
     setTimeout(() => { damageLocal(18, new V3(P.pos.x + 20, P.pos.y, P.pos.z)); damageLocal(12, new V3(P.pos.x - 10, P.pos.y, P.pos.z + 15)); console.log('HIT hp=' + Math.round(P.hp) + ' sh=' + Math.round(P.shield) + ' aura=' + P.hitAura.toFixed(2) + ' active=' + indPool.filter((i) => i.t > 0).length); }, 1500);
     setTimeout(() => console.log('HIT later active=' + indPool.filter((i) => i.t > 0).length + ' aura=' + (P.hitAura || 0).toFixed(2) + ' glowShown=' + indPool.filter((i) => i.glow.style.display === 'block').length), 4000);
     setTimeout(() => ipcRenderer.send('quit'), 4500);
+    return;
+  }
+  if (process.env.DZT_SND) {
+    setTimeout(() => {
+      const keys = Object.keys(require('./soundbank')).filter((k) => k !== 'MUSIC');
+      const miss = keys.filter((k) => !sfx.has(k));
+      console.log('SND bank=' + Object.keys(sfx.bank).length + '/' + keys.length + ' missing=' + miss.join(','));
+      const p = new V3(P.pos.x + 6, P.pos.y, P.pos.z);
+      const calls = [() => { for (const k of ['pistol', 'smg', 'ar', 'lmg', 'dmr', 'sg', 'sniper']) sfx.shot(k, 1, null); }, () => sfx.shot('ar', 1, p), () => sfx.step(null, 0.3, true), () => sfx.step(p, 1), () => sfx.reload('sg'), () => sfx.reload('sniper'), () => sfx.reload('ar'),
+        () => sfx.draw(), () => sfx.inspect(), () => sfx.jump(), () => sfx.slide(), () => sfx.land(null, 1, true), () => sfx.whiz(p), () => sfx.impact(p, false), () => sfx.impact(p, true), () => sfx.nadePin(), () => sfx.nadeThrow(), () => sfx.nadeBounce(p), () => sfx.smoke(p), () => sfx.explosion(1, p),
+        () => sfx.loot(), () => sfx.pickup('ammo'), () => sfx.pickup('item'), () => sfx.bag(), () => ['syringe', 'medkit', 'cell', 'battery'].forEach((i) => sfx.healStart(i)), () => sfx.heal(), () => sfx.knock(), () => sfx.death(), () => sfx.revive(), () => sfx.botDown(p), () => sfx.ringWarn(), () => sfx.ringHurt(), () => sfx.matchStart(),
+        () => ['hover', 'click', 'confirm', 'back', 'select', 'notify'].forEach((k) => sfx.ui(k)), () => sfx.wheelOpen(), () => sfx.wheelTick(), () => sfx.shieldBreak(), () => sfx.hurt(), () => sfx.punch(), () => sfx.hit(true), () => sfx.kill(),
+        () => { for (const m of ['grapple', 'grappleHit', 'padDeploy', 'padLaunch', 'sonar', 'overwatch', 'stim', 'whistle', 'barrageCall', 'domeUp', 'domeHit', 'wallUp', 'phaseIn', 'blink', 'droneUp', 'supplyCall', 'thud']) sfx[m](p); }];
+      let err = 0; calls.forEach((c, i) => { try { sfx.budget = 0; sfx.b3 = 0; c(); } catch (e) { err++; console.log('SNDERR ' + i + ' ' + e.message); } });
+      console.log('SND calls=' + calls.length + ' errors=' + err + ' music=' + sfx.musicName + ' musEls=' + sfx.mus.length + ' amb=' + Object.keys(sfx.amb).join(','));
+    }, 4000);
+    setTimeout(() => { console.log('SND later music=' + sfx.musicName + ' vol=' + (sfx.mus[0] && sfx.mus[0].el.volume.toFixed(2)) + ' playing=' + (sfx.mus[0] && !sfx.mus[0].el.paused) + ' amb=' + Object.entries(sfx.amb).map(([k, a]) => k + ':' + a.v).join(',')); ipcRenderer.send('quit'); }, 7000);
     return;
   }
   if (process.env.DZT_STRESS) {

@@ -378,7 +378,7 @@ function build(world) {
   // ---------------- fire, smoke, embers, ash ----------------
   const fireSpots = [];
   wrecks.forEach(([x, z]) => fireSpots.push([x + 1.5, 0.3, z + 1.5]));
-  fireSpots.push(...extraFires);
+  fireSpots.push(...extraFires); world.fireSpots = fireSpots;
   for (let i = 0; i < 6; i++) { const x = rand(-B + 10, B - 10), z = rand(-B + 10, B - 10); if (!world.overlap(x - 0.5, 0.05, z - 0.5, x + 0.5, 1.2, z + 0.5)) { box(x, 0, z, 0.8, 1.0, 0.8, 0x5a3a2a, 'metal'); fireSpots.push([x, 1.0, z]); } }
   const fireLights = [];
   fireSpots.slice(0, 3).forEach(([x, y, z]) => { const L = new THREE.PointLight(0xff7a2a, 25, 18, 1.8); L.position.set(x, y + 1.5, z); scene.add(L); fireLights.push(L); });
