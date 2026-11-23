@@ -84,6 +84,7 @@ const vmSun = new THREE.DirectionalLight(0xffffff, 1.5); vmSun.position.set(1, 2
 const sky = require('./sky').createSky(scene, new V3(110, 75, -70).normalize());
 const world = new World(scene);
 const fx = SkillFx.create(scene, world);
+const skyTrails = require('./trails').create(scene, camera); // glowing per-legend skydive trails
 world.build();
 world.mergeStatic();
 const sfx = new Sfx();
@@ -234,14 +235,8 @@ function updateTrail(dt) {
     const k = o.life / o.max, dc = o.m.position.distanceTo(camera.position);
     o.m.material.opacity = k * o.op * clamp((dc - 2.5) / 6, 0, 1); o.m.scale.addScalar(o.grow * dt);
   }
-  if (!P || P.state !== 'sky' || !match || P.alt < 1.5) return;
-  if ((trail.t -= dt) > 0) return;
-  trail.t = 0.02;
-  const sp = Math.hypot(P.vel.x, P.vel.y, P.vel.z) || 1;
-  _v2.set(P.pos.x - P.vel.x / sp * 0.6 + rand(-0.15, 0.15), P.pos.y + 0.9 - P.vel.y / sp * 0.6, P.pos.z - P.vel.z / sp * 0.6 + rand(-0.15, 0.15));
-  const ts = clamp(sp / 35, 0.25, 1);   // thin wisp while floating, full smoke when diving
-  trailPuff(_v2, 0xb8b4ae, 0.38 * ts, 1.2, 0.32 * ts);
-  trailPuff(_v2, hexOf(P.legend.color), 0.16, 0.45, 0.9 * Math.max(0.5, ts));
+  if (P && match && P.state === 'sky' && P.alt > 1) skyTrails.emit('me', P.pos, P.legend.id, true);
+  skyTrails.update(dt);
 }
 function spawnPuff(p, color = 0xdddddd, size = 0.12, life = 0.25) {
   if (fxList.length > 150) { const o = fxList.shift(); scene.remove(o.m); o.m.material.dispose(); }
@@ -646,6 +641,7 @@ function aliveCount() {
 function clearMatch() {
   if (P && P.mesh) { disposeChar(P.mesh); P.mesh = null; }
   for (const o of trail.pool) o.m.visible = false;
+  skyTrails.clear();
   for (const b of bots) disposeChar(b.mesh);
   bots = [];
   for (const h of humans.values()) disposeChar(h.mesh);
@@ -870,13 +866,15 @@ function setCamera(dt) {
     if (k > 0.002) {
       camera.getWorldDirection(_v1);
       camera.position.addScaledVector(_v1, -7.5 * k);
-      camera.position.y += 1.8 * k;
+      camera.position.y += 3.2 * k;
+      _v2.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)); camera.position.addScaledVector(_v2, 2.6 * k); // a bit to the side: see your trail at an angle
     }
     if (P.mesh) {
       P.mesh.g.visible = k > 0.06;
       if (P.mesh.g.visible) poseChar(P, P.mesh, dt, Math.hypot(P.vel.x, P.vel.z), 0, P.state === 'sky' ? 'sky' : 'alive', false);
     }
   }
+  if (process.env.DZT_CAMSIDE && P.state === 'sky') { camera.position.set(P.pos.x + 22, P.pos.y + 6, P.pos.z + 4); camera.lookAt(P.pos.x, P.pos.y + 8, P.pos.z); }
   const base = hipVfov();
   const zoom = lerp(1, curW().def.zoom, P.ads);
   let target = 2 * Math.atan(Math.tan(base * DEG / 2) / zoom) / DEG;
@@ -2595,6 +2593,7 @@ function updateCharVisuals(dt) {
     charSteps(c, dt);
     const vis = c.state === 'alive' || c.state === 'knocked' || c.state === 'sky';
     m.g.visible = vis;
+    if (c.state === 'sky' && c.legend) { const d2 = c.pos.distanceToSquared(camera.position); if (d2 < 260 * 260) skyTrails.emit(labelOf(c), c.pos, c.legend.id, d2 < 70 * 70); }
     m.xray.visible = vis && c.revealT > now;
     const phased = vis && (c.phaseT > 0 || c.phase);
     if (m.ghost) { m.ghost.visible = phased; m.r.hips.visible = !phased && m.r.hips.visible; if (phased) { m.ghost.scale.setScalar(1 + Math.sin(now * 20) * 0.04); phaseGhostMat.opacity = 0.28 + Math.sin(now * 13) * 0.1; } }
@@ -4037,7 +4036,7 @@ if (process.env.DZT_TEST) {
   if (process.env.DZT_SKY) {
     if (process.env.DZT_SKY === 'w') setInterval(() => { if (P.state === 'sky') { keys.KeyW = true; P.pitch = -40 * DEG; } }, 20);
     if (process.env.DZT_SKY === 'dive') setInterval(() => { if (P.state === 'sky') P.pitch = -70 * DEG; }, 20);
-    const t0 = performance.now(); setInterval(() => console.log('SKY t=' + ((performance.now() - t0) / 1000).toFixed(1) + ' state=' + P.state + ' alt=' + (P.alt || 0).toFixed(1) + ' tp=' + (P.tpCam || 0).toFixed(2) + ' mesh=' + (P.mesh && P.mesh.g.visible) + ' trail=' + trail.pool.filter((o) => o.m.visible).length), 500);
+    const t0 = performance.now(); setInterval(() => console.log('SKY t=' + ((performance.now() - t0) / 1000).toFixed(1) + ' state=' + P.state + ' alt=' + (P.alt || 0).toFixed(1) + ' tp=' + (P.tpCam || 0).toFixed(2) + ' mesh=' + (P.mesh && P.mesh.g.visible) + ' trails=' + skyTrails.count() + ' fps=' + $('fps').textContent + ' calls=' + renderer.info.render.calls), 500);
     setTimeout(() => ipcRenderer.send('quit'), +(process.env.DZT_SECS || 14) * 1000);
     return;
   }
