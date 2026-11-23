@@ -42,7 +42,7 @@ module.exports = {
   jump: { off: 0.04, dur: 0.3, v: 0.3, r: [0.9, 1.1] },
   land: { off: 0.08, dur: 0.85, v: 0.55, r: [0.9, 1.1] },
   land_heavy: { off: 0.18, dur: 0.75, v: 0.7 },
-  slide: { off: 0.1, dur: 1.0, v: 0.35, r: [0.95, 1.1], fade: 0.25 },
+  slide: { off: 0.28, dur: 0.65, v: 0.38, r: [0.92, 1.08], fade: 0.22 },   // air whoosh (no scrape)
   servo: { off: 0.15, dur: 0.8, v: 0.25, r: [0.9, 1.2], fade: 0.2 },
   punch: { off: 0.06, dur: 0.45, v: 0.6, r: [0.9, 1.1] },
   // ---- skills

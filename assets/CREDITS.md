@@ -40,7 +40,6 @@ Some files are trimmed (shorter loops) for size.
 | sfx/stim.mp3 | 269721 | https://cdn.pixabay.com/audio/2024/11/28/audio_f1a2869ea0.mp3 |
 | sfx/dome_up.mp3 | 335797 | https://cdn.pixabay.com/audio/2025/05/02/audio_3c5b8386ca.mp3 |
 | sfx/pad_deploy.mp3 | 188052 | https://cdn.pixabay.com/audio/2024/01/25/audio_08421e55ff.mp3 |
-| sfx/slide.mp3 | 103668 | https://cdn.pixabay.com/audio/2022/03/24/audio_40078998d3.mp3 |
 | sfx/sonar.mp3 | 95840 | https://cdn.pixabay.com/audio/2022/03/19/audio_2542614b50.mp3 |
 | sfx/overwatch.mp3 | 14662 | https://cdn.pixabay.com/audio/2022/01/18/audio_b805049288.mp3 |
 | sfx/whistle.mp3 | 86033 | https://cdn.pixabay.com/audio/2022/03/15/audio_7a2248614e.mp3 |
@@ -100,3 +99,4 @@ Some files are trimmed (shorter loops) for size.
 | sfx/amb_cliff.mp3 | 371074 | https://cdn.pixabay.com/audio/2025/07/07/audio_60d6b38711.mp3 |
 | music/music_victory.mp3 | 227274 | https://cdn.pixabay.com/audio/2024/07/26/audio_9d9081e630.mp3 |
 | music/music_champ.mp3 | 330416 | https://cdn.pixabay.com/audio/2025/04/21/audio_ed6f0ed574.mp3 |
+| sfx/slide.mp3 | 118248 | https://cdn.pixabay.com/audio/2022/08/24/audio_4b5d7c0bb9.mp3 |
