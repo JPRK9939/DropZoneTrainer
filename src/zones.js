@@ -16,6 +16,7 @@ const V3 = THREE.Vector3;
 function build(ctx) {
   const { world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, mech, car, signTex, scene, fires, smokes } = ctx;
   const collider = (x, y0, z, w, h, d) => world.addBox(x, y0, z, w, h, d, 0, { material: ctx.invisible, cast: false });
+  const C = require('./colliders').create(world, ctx.invisible);
   const loot = (x, y, z) => world.lootSpots.push([x, y + 0.02, z]);
   const anims = [];
   const lights = [];
@@ -62,6 +63,7 @@ function build(ctx) {
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) decor(GEO.box, M.neon[sx * sz > 0 ? 'cyan' : 'pink'], cx + sx * 10.1, 35, cz - 6 + sz * 10.1, 0, 0, 0, 0.25, 70, 0.25);
     // collapsed upper chunk lying on the plaza (ramp-like debris you can climb)
     decor(GEO.box, tmat(0x7d8692, 'facade'), cx + 22, 5, cz + 2, 0.25, 0.4, 0.55, 12, 9, 26);
+    C.obb(cx + 22, 5, cz + 2, 0.25, 0.4, 0.55, 12, 9, 26, 8);
     for (let i = 0; i < 7; i++) box(cx + 16 + i * 1.7, 0, cz - 6 + i * 2.2, 4.5, 0.7 + i * 0.55, 4.5, 0x7d8692, 'facade');
     loot(cx + 27, 4.6, cz + 7);
     // holo billboard + giant broken statue head
@@ -96,7 +98,7 @@ function build(ctx) {
     // crashed monolith (tilted, half buried) — climbable at its low end
     decor(GEO.box, Z.obsidian, cx + 10, 8, cz - 8, 0.15, 0.6, 0.42, 5, 26, 3.2);
     decor(GEO.box, Z.crystalT, cx + 10, 8, cz - 8, 0.15, 0.6, 0.42, 5.1, 0.25, 3.3);
-    collider(cx + 10, 0, cz - 8, 7, 6, 7); collider(cx + 16, 0, cz - 13, 5, 11, 5);
+    C.obb(cx + 10, 8, cz - 8, 0.15, 0.6, 0.42, 5, 26, 3.2, 7);
     // crystal clusters
     for (let c = 0; c < 9; c++) {
       const a = R() * Math.PI * 2, r = rand(12, 24), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
@@ -107,7 +109,7 @@ function build(ctx) {
       loot(x + 2.5, 0, z);
     }
     // alien arches
-    for (let i = 0; i < 3; i++) { const a = 0.6 + i * 2.1, x = cx + Math.cos(a) * 18, z = cz + Math.sin(a) * 18; decor(ARC, Z.crystalCore, x, 0, z, 0, a, 0, 6, 6, 6); decor(ARC, Z.crystalP, x, 0, z, 0, a, 0, 6.08, 6.08, 2); collider(x + Math.cos(a + Math.PI / 2) * 6, 0, z + Math.sin(a + Math.PI / 2) * 6, 1.2, 3, 1.2); collider(x - Math.cos(a + Math.PI / 2) * 6, 0, z - Math.sin(a + Math.PI / 2) * 6, 1.2, 3, 1.2); }
+    for (let i = 0; i < 3; i++) { const a = 0.6 + i * 2.1, x = cx + Math.cos(a) * 18, z = cz + Math.sin(a) * 18; decor(ARC, Z.crystalCore, x, 0, z, 0, a, 0, 6, 6, 6); decor(ARC, Z.crystalP, x, 0, z, 0, a, 0, 6.08, 6.08, 2); C.arc(x, 0, z, 0, a, 0, 6, 6, 6, 0.72, Infinity, 20); }
     // rotating portal ring over the pool + floating rocks (animated, not collidable)
     const portal = new THREE.Group(); portal.position.set(cx, 11, cz); scene.add(portal);
     const ringA = new THREE.Mesh(TORUS, Z.crystalT); ringA.scale.set(7, 7, 6); portal.add(ringA);
@@ -146,9 +148,9 @@ function build(ctx) {
     }
     // a building collapsed sideways into the trees
     decor(GEO.box, tmat(0x6f7a6a, 'facade'), x0 + 2, 4, -45, 0, 0.3, 1.2, 9, 18, 9);
-    collider(x0 + 2, 0, -45, 12, 3.5, 10);
+    C.obb(x0 + 2, 4, -45, 0, 0.3, 1.2, 9, 18, 9, 7);
     // fallen trunks (cover) and ferns everywhere
-    for (let i = 0; i < 12; i++) { const x = x0 + rand(-28, 28), z = rand(-115, 115), ry = R() * Math.PI; decor(GEO.cyl, M.bark, x, 0.7, z, 0, ry, Math.PI / 2, 0.75, rand(8, 14), 0.75); collider(x, 0, z, Math.abs(Math.cos(ry)) * 10 + 1.4, 1.4, Math.abs(Math.sin(ry)) * 10 + 1.4); }
+    for (let i = 0; i < 12; i++) { const x = x0 + rand(-28, 28), z = rand(-115, 115), ry = R() * Math.PI; const len = rand(8, 14); decor(GEO.cyl, M.bark, x, 0.7, z, 0, ry, Math.PI / 2, 0.75, len, 0.75); C.obb(x, 0.7, z, 0, ry, Math.PI / 2, 1.5, len, 1.5, Math.ceil(len / 1.5)); }
     for (let i = 0; i < 110; i++) { const x = x0 + rand(-32, 32), z = rand(-118, 118); for (let k = 0; k < 3; k++) decor(GEO.cone, Z.fern, x + rand(-0.6, 0.6), 0.5, z + rand(-0.6, 0.6), rand(-0.5, 0.5), R() * 6, rand(-0.5, 0.5), 0.35, rand(0.8, 1.6), 0.35); }
     for (let i = 0; i < 60; i++) decor(GEO.blob, M.moss, x0 + rand(-32, 32), -0.05, rand(-118, 118), 0, R() * 6, 0, rand(2, 6), 0.15, rand(2, 6));
     // fireflies
@@ -187,7 +189,7 @@ function build(ctx) {
       if (n === 1) loot(x, 2.6, z);
     }
     // fuel tanks + pipes
-    for (let i = 0; i < 4; i++) { const x = 100 + i * 13, z = cz - 4; decor(GEO.cyl, Z.tank, x, 5, z, 0, 0, 0, 5, 10, 5); decor(GEO.cyl, M.rust, x, 10.2, z, 0, 0, 0, 5.1, 0.4, 5.1); collider(x, 0, z, 8, 10, 8); }
+    for (let i = 0; i < 4; i++) { const x = 100 + i * 13, z = cz - 4; decor(GEO.cyl, Z.tank, x, 5, z, 0, 0, 0, 5, 10, 5); decor(GEO.cyl, M.rust, x, 10.2, z, 0, 0, 0, 5.1, 0.4, 5.1); C.circle(x, z, 5, 10.4); }
     decor(GEO.cyl, Z.steel, 119, 2, cz - 4, 0, 0, Math.PI / 2, 0.5, 40, 0.5); decor(GEO.cyl, Z.steel, 119, 3.2, cz + 2, 0, 0, Math.PI / 2, 0.35, 40, 0.35);
     // stranded ship hull (big cover + climbable deck via debris)
     const sx = -125, sz = cz + 4;
@@ -195,7 +197,7 @@ function build(ctx) {
     decor(GEO.box, Z.paintR, sx, 0.6, sz, 0, 0.12, 0.08, 46.2, 1.2, 11.2);
     decor(GEO.box, Z.hull, sx + 12, 11, sz, 0, 0.12, 0, 10, 6, 8);                        // bridge
     decor(GEO.box, M.glass, sx + 12, 12.5, sz - 4.05, 0, 0.12, 0, 9, 1.2, 0.2);
-    collider(sx, 0, sz, 46, 8, 11); collider(sx + 12, 8, sz, 10, 6, 8);
+    C.obb(sx, 4, sz, 0, 0.12, 0.08, 46, 8, 11, 8); C.obb(sx + 12, 11, sz, 0, 0.12, 0, 10, 6, 8, 2);
     for (let i = 0; i < 9; i++) box(sx + 25 - i * 0.2, 0, sz - 9 + i * 0.95, 4, 0.9 * (i + 1), 2.5, 0x4a4f55, 'metal');   // debris ramp up to the deck
     loot(sx, 8, sz); loot(sx + 12, 14, sz);
     fires.push([sx - 10, 8, sz]); smokes.push([sx + 12, 14, sz]);
@@ -235,8 +237,9 @@ function build(ctx) {
       for (let t = 0; t < 3; t++) { const r = R0 + t * 2.2, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; box(x, 0, z, 4.6, 0.55 * (t + 1), 4.6, 0x6a6f78, 'conc'); }
     }
     // dome ribs (some broken)
-    for (let i = 0; i < 8; i++) { if (i === 3 || i === 6) continue; const a = i / 8 * Math.PI; decor(RIB, Z.steel, cx, 0, cz, 0, a, 0, R0 + 4, R0 + 4, 20); }
+    for (let i = 0; i < 8; i++) { if (i === 3 || i === 6) continue; const a = i / 8 * Math.PI; decor(RIB, Z.steel, cx, 0, cz, 0, a, 0, R0 + 4, R0 + 4, 20); C.arc(cx, 0, cz, 0, a, 0, R0 + 4, R0 + 4, 20, 0.5, 7, 60); }
     decor(RIB, Z.steel, cx + 8, 0, cz + 5, 0.9, 1.2, 0.4, 14, 14, 20);                       // fallen rib
+    C.arc(cx + 8, 0, cz + 5, 0.9, 1.2, 0.4, 14, 14, 20, 0.5, 8, 30);
     // pitch + a holo scoreboard
     decor(GEO.box, M.moss, cx, 0.03, cz, 0, 0, 0, 34, 0.04, 22);
     for (let i = -2; i <= 2; i++) decor(GEO.box, M.line, cx + i * 7, 0.06, cz, 0, 0, 0, 0.15, 0.02, 22);
@@ -254,7 +257,7 @@ function build(ctx) {
       const pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new THREE.Vector2(9 - Math.sin(t * Math.PI * 0.85) * 3.2, t * 30)); }
       const g = new THREE.LatheGeometry(pts, 28);
       decor(g, Z.tank, x, 0, z);
-      collider(x, 0, z, 16, 30, 16);
+      C.circle(x, z, 8.6, 30);
       smokes.push([x, 30, z]);
     };
     tower(cx - 18, cz + 8); tower(cx + 12, cz + 14);
@@ -277,7 +280,7 @@ function build(ctx) {
     const cx = -150, cz = 150;
     const list = [[0, 0, 0.4, 'kneel'], [-16, 10, 2.1, 'lying'], [14, -12, 1.2, 'lying'], [10, 16, -0.6, 'kneel'], [-14, -14, 0.9, 'lying']];
     for (const [dx, dz, ry, pose] of list) { const [x, z] = mech(cx + dx, cz + dz, ry, pose); fires.push([x + 1, 0.3, z - 1]); }
-    for (let i = 0; i < 18; i++) { const x = cx + rand(-28, 28), z = cz + rand(-28, 28); decor(GEO.box, M.mech, x, 0.4, z, R(), R() * 6, R(), rand(1, 3), rand(0.5, 1.5), rand(1, 2.5)); }
+    for (let i = 0; i < 18; i++) { const x = cx + rand(-28, 28), z = cz + rand(-28, 28), r = [R(), R() * 6, R()], sc = [rand(1, 3), rand(0.5, 1.5), rand(1, 2.5)]; decor(GEO.box, M.mech, x, 0.4, z, r[0], r[1], r[2], sc[0], sc[1], sc[2]); C.obb(x, 0.4, z, r[0], r[1], r[2], sc[0], sc[1], sc[2], 1); }
     sign('SCRAP YARD', '#ffb43a', cx, 6, cz - 30, 0, 7, 1.6);
     smokes.push([cx, 2, cz]);
   }

@@ -128,7 +128,8 @@ function build(world) {
   const tmats = new Map();
   const tmat = (color, tex) => { const k = color + tex; if (!tmats.has(k)) tmats.set(k, new THREE.MeshLambertMaterial({ color, map: TX[tex] })); return tmats.get(k); };
   const box = (cx, y0, cz, w, h, d, color, tex = 'conc', opts = {}) => world.addBox(cx, y0, cz, w, h, d, color, { material: tmat(color, tex), cast: opts.cast });
-  const invisible = new THREE.MeshBasicMaterial({ visible: false });
+  const invisible = process.env.DZT_COLVIS ? new THREE.MeshBasicMaterial({ color: 0xff00ff, wireframe: true }) : new THREE.MeshBasicMaterial({ visible: false });
+  const C = require('./colliders').create(world, invisible);
 
   // decor buckets (merged at the end, one mesh per material)
   const decorList = new Map();
@@ -204,7 +205,7 @@ function build(world) {
   const tree = (x, z, s) => {
     const H = 30 * s, r = 2.4 * s;
     // collider: trunk as two boxes, roots as low boxes
-    world.addBox(x, 0, z, r * 1.5, H * 0.75, r * 1.5, 0, { material: invisible, cast: false });
+    C.circle(x, z, r, H * 0.8); C.circle(x, z, r * 1.6, 2.4 * s);
     decor(GEO.cyl, M.bark, x, H / 2, z, 0, 0, 0, r, H, r);
     decor(GEO.cone, M.bark, x, 2.2 * s, z, 0, 0, 0, r * 1.9, 4.5 * s, r * 1.9);
     for (let i = 0; i < 6; i++) {
@@ -247,6 +248,7 @@ function build(world) {
   tower(-100, -6, 12, 14, 46, 0); tower(102, 2, 12, 12, 38, 0); tower(-20, -104, 16, 10, 52, 0); tower(18, 104, 14, 10, 42, 0);
   // a fallen tower section lying across a street (ramp-like rubble + slab)
   decor(GEO.box, tmat(0x8a8f96, 'facade'), 30, 3.2, 30, 0, 0.7, 0.18, 26, 5, 9);
+  C.obb(30, 3.2, 30, 0, 0.7, 0.18, 26, 5, 9, 8);
   for (let i = 0; i < 6; i++) box(30 + Math.cos(0.7) * (i - 2.5) * 4, 0, 30 - Math.sin(0.7) * (i - 2.5) * 4, 4, 1 + i * 0.5, 5, 0x8a8f96, 'facade');
   world.lootSpots.push([30, 4.2, 30]);
 
@@ -255,19 +257,21 @@ function build(world) {
     const c = Math.cos(ry), s = Math.sin(ry);
     const at = (lx, lz) => [x + lx * c - lz * s, z + lx * s + lz * c];
     // collider approximations
-    const [tx, tz] = at(0, 0); world.addBox(tx, 0, tz, 5, pose === 'kneel' ? 4.5 : 2.6, 5, 0, { material: invisible, cast: false });
+    const [tx, tz] = at(0, 0);
     if (pose === 'kneel') {
       decor(GEO.box, M.mech, tx, 5, tz, 0.25, ry, 0.1, 4.4, 3.6, 3);                    // torso
+      C.obb(tx, 5, tz, 0.25, ry, 0.1, 4.4, 3.6, 3, 2, 99); C.circle(tx, tz, 2.2, 3.4);
       decor(GEO.box, M.mechDark, tx, 7.3, tz, 0.4, ry, 0, 1.8, 1.4, 1.8);                // head
       const [ex, ez] = at(0, -1.0); decor(GEO.box, M.neon.red, ex, 7.4, ez, 0.4, ry, 0, 1.2, 0.18, 0.1); halos.push([ex, 7.4, ez, 'red', 2.5]);
       for (const sd of [-1, 1]) {
-        const [ax, az] = at(sd * 3, 0.5); decor(GEO.box, M.mech, ax, 3.4, az, 0.6, ry, sd * 0.3, 1.2, 4.5, 1.2);   // hanging arms
+        const [ax, az] = at(sd * 3, 0.5); decor(GEO.box, M.mech, ax, 3.4, az, 0.6, ry, sd * 0.3, 1.2, 4.5, 1.2); C.obb(ax, 3.4, az, 0.6, ry, sd * 0.3, 1.2, 4.5, 1.2, 3);   // hanging arms
         const [lx, lz] = at(sd * 1.6, 1.5); decor(GEO.box, M.mech, lx, 1.3, lz, 1.2, ry, 0, 1.4, 3.5, 1.4);       // folded legs
       }
       const [gx, gz] = at(3.5, -3); decor(GEO.box, M.mechDark, gx, 0.6, gz, 0, ry + 0.4, 0, 1.0, 1.0, 7);     // dropped cannon
       world.addBox(gx, 0, gz, 2.5, 1.1, 2.5, 0, { material: invisible, cast: false });
     } else {
       decor(GEO.box, M.mech, tx, 1.5, tz, 0, ry, Math.PI / 2 - 0.15, 3.2, 4.6, 3);        // torso on its side
+      C.obb(tx, 1.5, tz, 0, ry, Math.PI / 2 - 0.15, 3.2, 4.6, 3, 3);
       const [hx, hz] = at(-4, 0); decor(GEO.box, M.mechDark, hx, 1.0, hz, 0.2, ry, 0.3, 1.8, 1.6, 1.8);
       const [ex, ez] = at(-4.9, 0); decor(GEO.box, M.neon.red, ex, 1.0, ez, 0, ry, 0.3, 0.1, 0.18, 1.1);
       for (const sd of [-1, 1]) { const [lx, lz] = at(4, sd * 1.4); decor(GEO.box, M.mech, lx, 0.8, lz, 0, ry + sd * 0.4, Math.PI / 2, 1.4, 5.5, 1.4); }
@@ -348,6 +352,8 @@ function build(world) {
   world.half = WB;
   const extraFires = [], extraSmoke = [];
   const zoneFx = require('./zones').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, mech, car, signTex, scene, signs, TX, invisible, fires: extraFires, smokes: extraSmoke });
+  // culture districts (Neo-Kyoto, Siam Town) + extra city blocks and forest
+  require('./districts').build({ world, box, decor, tmat, M, GEO, halos, R, rand, pick, tree, signTex, scene, signs, TX, invisible });
   // towering rock cliffs ring the whole arena (visual edge of the world)
   require('./cliffs').build(scene, WB);
 
