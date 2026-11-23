@@ -405,14 +405,20 @@ function poseRobot(c, r, dt, speed, crouch, state, sprint, far) {
     return;
   }
   if (state === 'sky') {
-    // skydiving: body horizontal, limbs spread, slight flutter
-    const fl = Math.sin(c.idleT * 9) * 0.06;
-    r.hips.position.y = 0.95; r.hips.rotation.x = -1.3;
-    r.head.rotation.x = 0.9;
-    r.armL.up.rotation.set(0.2, 0, 1.3 + fl); r.armL.lo.rotation.set(0.5, 0, 0);
-    r.armR.up.rotation.set(0.2, 0, -1.3 - fl); r.armR.lo.rotation.set(0.5, 0, 0);
-    r.legL.up.rotation.set(-0.2, 0, 0.25 - fl); r.legL.lo.rotation.set(-0.6, 0, 0);
-    r.legR.up.rotation.set(-0.2, 0, -0.25 + fl); r.legR.lo.rotation.set(-0.6, 0, 0);
+    // freefall. d = 0: belly-to-earth spread eagle (arms out and bent up, legs apart, knees bent)
+    //           d = 1: diving head-first along the flight path, arms swept back, legs together
+    const d = c.skyK != null ? c.skyK : Math.min(1, Math.max(0, (Math.hypot(c.vel ? c.vel.x : 0, c.vel ? c.vel.z : 0) - 8) / 10));
+    const tilt = c.skyTilt != null ? c.skyTilt : d * 0.6;
+    const t = c.idleT, tr = Math.sin(t * 23) * 0.025 + Math.sin(t * 37 + 1) * 0.015;   // small wind tremble
+    const L = (a, b) => a + (b - a) * d;
+    r.hips.position.y = 0.95;
+    r.hips.rotation.x = -1.45 - tilt * 0.95;                 // horizontal -> nose down along the dive
+    r.spine.rotation.x = L(0.22, -0.05);                     // arched back while floating
+    r.head.rotation.x = L(0.75, 0.35);
+    r.armL.up.rotation.set(L(0.05, 0.25), 0, -L(1.5, 0.32) + tr * 0.6); r.armL.lo.rotation.set(L(-0.08, -0.1), 0, 0);
+    r.armR.up.rotation.set(L(0.05, 0.25), 0, L(1.5, 0.32) - tr * 0.6); r.armR.lo.rotation.set(L(-0.08, -0.1), 0, 0);
+    r.legL.up.rotation.set(L(0.25, 0.05) + tr, 0, -L(0.42, 0.05)); r.legL.lo.rotation.set(L(-0.95, -0.12) - tr * 1.5, 0, 0);
+    r.legR.up.rotation.set(L(0.25, 0.05) - tr, 0, L(0.42, 0.05)); r.legR.lo.rotation.set(L(-0.95, -0.12) + tr * 1.5, 0, 0);
     r.gun.visible = false;
     return;
   }

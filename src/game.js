@@ -239,8 +239,9 @@ function updateTrail(dt) {
   trail.t = 0.02;
   const sp = Math.hypot(P.vel.x, P.vel.y, P.vel.z) || 1;
   _v2.set(P.pos.x - P.vel.x / sp * 0.6 + rand(-0.15, 0.15), P.pos.y + 0.9 - P.vel.y / sp * 0.6, P.pos.z - P.vel.z / sp * 0.6 + rand(-0.15, 0.15));
-  trailPuff(_v2, 0xb8b4ae, 0.38, 1.2, 0.32);
-  trailPuff(_v2, hexOf(P.legend.color), 0.16, 0.45, 0.9);
+  const ts = clamp(sp / 35, 0.25, 1);   // thin wisp while floating, full smoke when diving
+  trailPuff(_v2, 0xb8b4ae, 0.38 * ts, 1.2, 0.32 * ts);
+  trailPuff(_v2, hexOf(P.legend.color), 0.16, 0.45, 0.9 * Math.max(0.5, ts));
 }
 function spawnPuff(p, color = 0xdddddd, size = 0.12, life = 0.25) {
   if (fxList.length > 150) { const o = fxList.shift(); scene.remove(o.m); o.m.material.dispose(); }
@@ -651,6 +652,7 @@ function clearMatch() {
   humans.clear();
   for (const b of bullets) { } bullets = [];
   for (const x of lootBoxes) scene.remove(x.mesh); lootBoxes = [];
+  while (graves.length) removeGrave(graves[0]);
   for (const d of ab.domes) scene.remove(d.mesh);
   for (const p of ab.pads) scene.remove(p.mesh);
   for (const s of ab.strikes) scene.remove(s.mesh);
@@ -691,7 +693,7 @@ function startMatch(cfg) {
   buildHudStatic();
   lockPointer();
   sfx.music(null); sfx.matchStart(); // no music while fighting; the final ring brings a quiet tension track
-  toast('กระโดดร่ม! ก้มหน้าเพื่อดิ่งเร็วขึ้น', 3);
+  toast('กระโดดร่ม! กด W พุ่งไปทางที่มอง (ก้มหน้า = ดิ่งเร็ว) · ไม่กด = ลอยลงช้าๆ', 3.5);
 }
 
 // Esc = back / close for every window: bag, wheels, password box, settings, controls, setup, online, lobby, pause, results
@@ -911,13 +913,17 @@ function updateMovement(dt) {
   const grounded = P.onGround;
 
   if (P.state === 'sky') {
+    // no W: float down slowly in a spread-eagle; hold W: dive the way you look (look down = steeper, faster)
+    const fwd = keys.KeyW ? 1 : 0;
     const dive = clamp(-P.pitch / (75 * DEG), 0, 1);
+    P.skyK = approach(P.skyK || 0, fwd, dt * 2.2);
+    P.skyTilt = approach(P.skyTilt || 0, fwd * (0.3 + 0.7 * dive), dt * 2);
     const gy = world.groundY(P.pos.x, P.pos.z, P.pos.y);
     P.alt = P.pos.y - gy;
-    let vt = -lerp(15, 50, dive);
+    let vt = fwd ? -lerp(18, 52, dive) : -10;
     if (P.alt < 25) vt = Math.max(vt, -14);
-    P.vel.y = approach(P.vel.y, vt, 35 * dt);
-    const hMax = lerp(20, 9, dive);
+    P.vel.y = approach(P.vel.y, vt, (fwd ? 35 : 22) * dt);
+    const hMax = fwd ? lerp(24, 10, dive) : 7;
     const tx = wx * hMax, tz = wz * hMax;
     P.vel.x = approach(P.vel.x, tx, 14 * dt); P.vel.z = approach(P.vel.z, tz, 14 * dt);
     P.wasGround = false;
@@ -1297,7 +1303,7 @@ function killBot(b, attacker) {
   b.state = b.lives > 0 ? 'dead' : 'out';
   b.respawnT = 4;
   b.mesh.g.visible = false; b.mesh.bar.visible = false;
-  spawnDeathDrop(b.pos.clone(), b.color, botContents(b));
+  spawnDeathDrop(b.pos.clone(), b.color, botContents(b), b.name, b.yaw);
   sfx.botDown(b.pos);
   addFeed(`${nameOfLabel(attacker)} ☠ ${b.name}${b.lives > 0 ? ` (เหลือ ${b.lives} ชีวิต)` : ' — ตกรอบ'}`, attacker === labelOf(P) ? 'me' : '');
   credit(attacker, 'kill');
@@ -1349,7 +1355,7 @@ function killLocal(by) {
   P.deathPos.copy(P.pos);
   buildDeathCard(by);
   const keptGuns = P.weapons.map((w) => (w ? w.def.id : null));
-  spawnDeathDrop(P.pos.clone(), 0xffffff, playerContents().filter((e) => e[0] !== 'gun'));
+  spawnDeathDrop(P.pos.clone(), hexOf(P.legend.color), playerContents().filter((e) => e[0] !== 'gun'), P.name, P.yaw);
   if (P.bagOpen) closeBag();
   resetLife();
   P.keptGuns = keptGuns;
@@ -1696,7 +1702,64 @@ function botContents(b) {
   return out;
 }
 function supplyContents() { return [['heal', 'battery', 2], ['heal', 'medkit', 2], ['heal', 'cell', 4], ['heal', 'syringe', 4]]; }
-function spawnDeathDrop(pos, color, list) { const box = spawnLootBox(pos, color, false); scatterItems(box.pos.clone(), list); }
+// death: a small grave (stone slab, dirt mound, headstone with a glowing line in the player's colour,
+// name plate at the foot); the dead player's items fall on the ground around it
+const graves = [];
+const GRV = {
+  slab: new THREE.BoxGeometry(1.5, 0.16, 2.3), mound: new THREE.BoxGeometry(1.05, 0.2, 1.6),
+  stone: new THREE.BoxGeometry(1.0, 0.95, 0.2), cap: new THREE.CylinderGeometry(0.5, 0.5, 0.2, 18, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateY(Math.PI / 2),
+  line: new THREE.BoxGeometry(0.62, 0.05, 0.02), post: new THREE.BoxGeometry(0.07, 0.5, 0.07), plate: new THREE.PlaneGeometry(0.95, 0.3),
+};
+const GRM = {
+  slab: new THREE.MeshLambertMaterial({ color: 0x6b6863 }), stone: new THREE.MeshLambertMaterial({ color: 0x8a8781 }),
+  dirt: new THREE.MeshLambertMaterial({ color: 0x4a3626 }), post: new THREE.MeshLambertMaterial({ color: 0x3a3c40 }),
+};
+function namePlateTex(name, color) {
+  const c = document.createElement('canvas'); c.width = 384; c.height = 120;
+  const g = c.getContext('2d');
+  g.fillStyle = '#15181d'; g.fillRect(0, 0, 384, 120);
+  g.strokeStyle = color; g.lineWidth = 8; g.strokeRect(6, 6, 372, 108);
+  g.fillStyle = '#9aa3ad'; g.font = '600 22px sans-serif'; g.textAlign = 'center'; g.fillText('R.I.P.', 192, 38);
+  g.fillStyle = '#ffffff'; let fs2 = 46; g.font = '700 ' + fs2 + 'px sans-serif';
+  while (g.measureText(name).width > 350 && fs2 > 20) { fs2 -= 2; g.font = '700 ' + fs2 + 'px sans-serif'; }
+  g.fillText(name, 192, 92);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function spawnGrave(pos, color, name, yaw = 0) {
+  const css = '#' + new THREE.Color(color).getHexString();
+  const g = new THREE.Group();
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+  add(GRV.slab, GRM.slab, 0, 0.08, 0);
+  add(GRV.mound, GRM.dirt, 0, 0.2, 0.15);
+  add(GRV.stone, GRM.stone, 0, 0.16 + 0.475, -0.98);
+  add(GRV.cap, GRM.stone, 0, 0.16 + 0.95, -0.98);
+  const glow = new THREE.MeshBasicMaterial({ color });
+  add(GRV.line, glow, 0, 0.75, -0.87).castShadow = false;
+  add(GRV.line, glow, 0, 0.62, -0.87).castShadow = false;
+  // name plate on a post in front of the grave, facing outwards
+  add(GRV.post, GRM.post, 0, 0.25, 1.32);
+  const pm = new THREE.MeshBasicMaterial({ map: namePlateTex(name || '???', css), side: THREE.DoubleSide });
+  const plate = add(GRV.plate, pm, 0, 0.55, 1.36); plate.castShadow = false;
+  const y = world.groundY(pos.x, pos.z, pos.y + 1);
+  g.position.set(pos.x, y, pos.z); g.rotation.y = yaw;
+  scene.add(g);
+  graves.push({ g, until: now + 150, pm });
+  while (graves.length > 30) removeGrave(graves[0]);
+  return g;
+}
+function removeGrave(gr) { scene.remove(gr.g); gr.pm.map.dispose(); gr.pm.dispose(); const i = graves.indexOf(gr); if (i >= 0) graves.splice(i, 1); }
+function updateGraves() { for (let i = graves.length - 1; i >= 0; i--) if (now > graves[i].until) removeGrave(graves[i]); }
+function spawnDeathDrop(pos, color, list, name, yaw) {
+  const gp = pos.clone(); gp.y = world.groundY(pos.x, pos.z, pos.y + 1);
+  spawnGrave(gp, color, name, yaw || 0);
+  // items around the grave (not on top of it): fanned out to the sides and the foot end
+  const n = list.length;
+  for (let i = 0; i < n; i++) {
+    const a = (yaw || 0) + Math.PI * (0.15 + 0.7 * (n > 1 ? i / (n - 1) : 0.5)) + (i % 2 ? Math.PI : 0), r = 1.6 + (i % 3) * 0.45;
+    const e = list[i], x = gp.x + Math.sin(a) * r, z = gp.z + Math.cos(a) * r;
+    addFloorItem(e[0], e[1], e[2], x, world.groundY(x, z, gp.y + 1) + 0.02, z, e[3]);
+  }
+}
 
 let bagT = 0;
 function swapGuns(a, b) {
@@ -2756,7 +2819,7 @@ function applySnap(m) {
     b.tpos.set(d[0], d[1], d[2]); b.tyaw = d[3]; b.crouch = d[4]; b.state = STATE_CODES[d[5]];
     if (b.hp > d[6] || b.shield > d[7]) b.lastHitT = now;
     b.hp = d[6]; b.shield = d[7]; b.shieldMax = d[8]; b.lives = d[9]; b.knockHP = d[10];
-    if ((prev === 'alive' || prev === 'knocked') && (b.state === 'dead' || b.state === 'out')) spawnDeathDrop(b.pos.clone(), b.color, botContents(b));
+    if ((prev === 'alive' || prev === 'knocked') && (b.state === 'dead' || b.state === 'out')) spawnDeathDrop(b.pos.clone(), b.color, botContents(b), b.name, b.yaw);
     if (b.state === 'sky' && prev !== 'sky') b.pos.copy(b.tpos);
   }
   // humans
@@ -3451,7 +3514,7 @@ function update(dt) {
   { const t0 = performance.now(); updatePuppets(dt); pf('updatePuppets', t0); }
   { const t0 = performance.now(); updateBullets(dt); pf('updateBullets', t0); }
   { const t0 = performance.now(); updateAbilities(dt); updateNades(dt); fx.update(dt); pf('updateAbilities', t0); }
-  { const t0 = performance.now(); updateLootBoxes(dt); pf('updateLootBoxes', t0); }
+  { const t0 = performance.now(); updateLootBoxes(dt); updateGraves(); pf('updateLootBoxes', t0); }
   { const t0 = performance.now(); updateFloorItems(dt); pf('updateFloorItems', t0); }
   { const t0 = performance.now(); updateFx(dt); updateTrail(dt); pf('updateFx', t0); }
   { const t0 = performance.now(); updateCharVisuals(dt); pf('updateCharVisuals', t0); }
@@ -3840,6 +3903,19 @@ if (process.env.DZT_TEST) {
     }, 1200);
     return;
   }
+  if (process.env.DZT_GRAVE) {
+    mode = 'solo'; startMatch({ diff: 'dummy', total: 4 });
+    setTimeout(() => {
+      const s0 = world.spawns[3]; P.pos.copy(s0); P.vel.set(0, 0, 0); P.state = 'alive'; P.onGround = true; P.yaw = 0; P.pitch = -0.32; P.spawnProtect = now + 99;
+      const b = bots[0]; b.state = 'alive'; b.pos.set(P.pos.x, world.groundY(P.pos.x, P.pos.z - 4.5, P.pos.y + 1), P.pos.z - 4.5); b.yaw = 0; b.name = 'NeonFox';
+      b.inv = { syringe: 2, medkit: 1, cell: 0, battery: 1 };
+      killBot(b, 'h' + myId);
+      for (const o of bots.slice(1)) o.pos.set(0, -200, 0);
+      console.log('GRAVE graves=' + graves.length + ' boxes=' + lootBoxes.length + ' floor=' + floorItems.length);
+    }, 1200);
+    setTimeout(() => ipcRenderer.send('quit'), 4200);
+    return;
+  }
   if (process.env.DZT_SETSHOT) { setTimeout(() => { buildSettings('mainMenu'); const r = document.querySelector('#setRows input[data-k="volGun"]'); if (r) r.scrollIntoView(); }, 1500); return; }
   if (process.env.DZT_ESC) {
     const esc = () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }));
@@ -3959,6 +4035,7 @@ if (process.env.DZT_TEST) {
     return;
   }
   if (process.env.DZT_SKY) {
+    if (process.env.DZT_SKY === 'w') setInterval(() => { if (P.state === 'sky') { keys.KeyW = true; P.pitch = -40 * DEG; } }, 20);
     if (process.env.DZT_SKY === 'dive') setInterval(() => { if (P.state === 'sky') P.pitch = -70 * DEG; }, 20);
     const t0 = performance.now(); setInterval(() => console.log('SKY t=' + ((performance.now() - t0) / 1000).toFixed(1) + ' state=' + P.state + ' alt=' + (P.alt || 0).toFixed(1) + ' tp=' + (P.tpCam || 0).toFixed(2) + ' mesh=' + (P.mesh && P.mesh.g.visible) + ' trail=' + trail.pool.filter((o) => o.m.visible).length), 500);
     setTimeout(() => ipcRenderer.send('quit'), +(process.env.DZT_SECS || 14) * 1000);
