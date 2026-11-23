@@ -86,7 +86,6 @@ Some files are trimmed (shorter loops) for size.
 | sfx/ui_select.mp3 | 596258 | https://cdn.pixabay.com/audio/2026/09/02/audio_94fa12a385.mp3 |
 | sfx/ui_notify.mp3 | 562086 | https://cdn.pixabay.com/audio/2026/07/04/audio_8d3c71e14b.mp3 |
 | sfx/stim.mp3 (shared) | 269721 | https://cdn.pixabay.com/audio/2024/11/28/audio_f1a2869ea0.mp3 |
-| music/music_victory.mp3 | 146260 | https://cdn.pixabay.com/audio/2023/04/13/audio_c18d89e292.mp3 |
 | sfx/step_vex.mp3 | 6265 | https://cdn.pixabay.com/audio/2021/08/04/audio_a6da645a3e.mp3 |
 | sfx/step_pulse.mp3 | 397986 | https://cdn.pixabay.com/audio/2025/09/01/audio_7bbe71f4f7.mp3 |
 | sfx/step_blitz.mp3 | 352771 | https://cdn.pixabay.com/audio/2025/06/02/audio_782e49971e.mp3 |
@@ -99,4 +98,5 @@ Some files are trimmed (shorter loops) for size.
 | sfx/amb_metal.mp3 | 28486 | https://cdn.pixabay.com/audio/2022/03/09/audio_e56c8e0382.mp3 |
 | sfx/amb_alien.mp3 | 304974 | https://cdn.pixabay.com/audio/2025/02/23/audio_b371629a97.mp3 |
 | sfx/amb_cliff.mp3 | 371074 | https://cdn.pixabay.com/audio/2025/07/07/audio_60d6b38711.mp3 |
-| music/music_champ.mp3 | 249655 | https://cdn.pixabay.com/audio/2024/10/11/audio_3030f9316f.mp3 |
+| music/music_victory.mp3 | 227274 | https://cdn.pixabay.com/audio/2024/07/26/audio_9d9081e630.mp3 |
+| music/music_champ.mp3 | 330416 | https://cdn.pixabay.com/audio/2025/04/21/audio_ed6f0ed574.mp3 |

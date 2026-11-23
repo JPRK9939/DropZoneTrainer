@@ -3947,7 +3947,7 @@ if (process.env.DZT_TEST) {
       const x0 = P.pos.x; keys.KeyW = true; mouse.l = true; pressed.KeyE = true; setTimeout(() => { mouse.l = false; startHeal('syringe'); }, 900);
       setTimeout(() => { keys.KeyW = false; mouse.l = false; openBag(); console.log('CHAMP moved=' + (Math.abs(P.pos.x - x0) + Math.abs(P.pos.z - world.spawns[2].z)).toFixed(1) + ' shots=' + match.shots + ' healing=' + !!P.heal + ' bagOpen=' + !!P.bagOpen); pressed.Enter = true; }, 1500);
       setTimeout(() => console.log('CHAMP results screen=' + visibleScreen() + ' over=' + match.over + ' title=' + $('overTitle').textContent + ' music=' + sfx.musicName), 2200);
-      setTimeout(() => ipcRenderer.send('quit'), 2800);
+      setTimeout(() => { console.log('CHAMP chain music=' + sfx.musicName + ' playing=' + (sfx.mus.length && !sfx.mus[sfx.mus.length - 1].el.paused)); ipcRenderer.send('quit'); }, 7600);
     }, 2400);
     return;
   }

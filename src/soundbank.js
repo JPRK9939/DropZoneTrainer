@@ -114,7 +114,7 @@ module.exports.MUSIC = {
   lobby: { f: 'music_lobby', loop: true, v: 0.55 },
   match: { f: 'music_match', loop: true, v: 0.28 },
   final: { f: 'music_final', loop: true, v: 0.17 },
-  victory: { f: 'music_victory', loop: false, v: 0.95, next: 'champ' },
-  champ: { f: 'music_champ', loop: true, v: 0.8 },
+  victory: { f: 'music_victory', loop: false, v: 0.9, next: 'champ' },   // sci-fi reveal stinger
+  champ: { f: 'music_champ', loop: true, v: 0.6 },                       // cyberpunk track, loops
   defeat: { f: 'music_defeat', loop: false, v: 0.6 },
 };
