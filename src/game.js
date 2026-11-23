@@ -1517,7 +1517,16 @@ function removeFloorItem(id) {
 }
 function takeFloorItem(id) {
   removeFloorItem(id);
-  if (typeof id === 'number' && net) net.send({ t: 'pk', id });
+  if (net) net.send({ t: 'pk', id });
+}
+// drop something in front of you (fanned out a little) and tell everyone else
+function dropFloor(kind, key, n, mag) {
+  camFwd(_fd); const a = rand(-0.6, 0.6), ca = Math.cos(a), sa = Math.sin(a);
+  const x = P.pos.x + (_fd.x * ca - _fd.z * sa) * 1.1, z = P.pos.z + (_fd.z * ca + _fd.x * sa) * 1.1;
+  const y = world.groundY(x, z, P.pos.y + 1) + 0.02;
+  const it = addFloorItem(kind, key, n, x, y, z, mag);
+  if (net) net.send({ t: 'fd', k: kind, key, n, mag, p: [r2(x), r2(y), r2(z)], id: it.id });
+  return it;
 }
 function clearFloorItems() { for (const it of floorItems) scene.remove(it.mesh); floorItems = []; floorById.clear(); }
 function generateFloorLoot(seed) {
@@ -1617,7 +1626,7 @@ function tryPickup() {
     if (it.key < P.shieldMax || (it.key === P.shieldMax && P.shield >= P.shieldMax)) { toast('เกราะที่ใส่อยู่ดีกว่าหรือเท่ากัน', 1); return; }
     const old = P.shieldMax;
     takeFloorItem(it.id);
-    if (old > 0) addFloorItem('armor', old, 1, P.pos.x, P.pos.y + 0.02, P.pos.z);
+    if (old > 0) dropFloor('armor', old, 1);
     P.shieldMax = it.key; P.shield = it.key;
     toast('ใส่ ' + ARMOR_NAMES[it.key], 1.2, 'loot');
   }
@@ -1625,9 +1634,7 @@ function tryPickup() {
 }
 function dropWeapon(slot) {
   const w = P.weapons[slot]; if (!w) return;
-  camFwd(_fd);
-  const x = P.pos.x + _fd.x * 0.8, z = P.pos.z + _fd.z * 0.8;
-  addFloorItem('gun', w.def.id, 1, x, world.groundY(x, z, P.pos.y + 1) + 0.02, z, w.mag);
+  dropFloor('gun', w.def.id, 1, w.mag);
   vmScene.remove(w.model.group);
   P.weapons[slot] = null;
   if (P.cur === slot) { P.cur = 2; P.fists.model.group.visible = true; P.swapT = 0.15; }
@@ -1660,6 +1667,65 @@ function supplyContents() { return [['heal', 'battery', 2], ['heal', 'medkit', 2
 function spawnDeathDrop(pos, color, list) { const box = spawnLootBox(pos, color, false); scatterItems(box.pos.clone(), list); }
 
 let bagT = 0;
+function swapGuns(a, b) {
+  if (a === b || a > 1 || b > 1) return;
+  const wa = P.weapons[a]; P.weapons[a] = P.weapons[b]; P.weapons[b] = wa;
+  if (P.cur === a) P.cur = b; else if (P.cur === b) P.cur = a;
+  sfx.draw();
+}
+// drop from the bag: whole stack, or Shift = one (one box for ammo)
+function dropFromBag(key, one) {
+  const [kind, k] = key.split(':');
+  if (kind === 'gun') { const w = P.weapons[+k]; if (!w) return; dropWeapon(+k); toast('ทิ้ง ' + w.def.name, 1.2); sfx.pickup('weapon'); return; }
+  let n = 0, name = '';
+  if (kind === 'ammo') { n = one ? Math.min(P.ammo[k], AMMO[k].pickup) : P.ammo[k]; P.ammo[k] -= n; name = AMMO[k].name; }
+  else if (kind === 'heal') { n = one ? Math.min(1, P.inv[k]) : P.inv[k]; P.inv[k] -= n; name = ITEMS[k].name; if (P.heal && P.heal.id === k && P.inv[k] <= 0) P.heal = null; }
+  else if (kind === 'nade') { n = one ? Math.min(1, P.nades[k]) : P.nades[k]; P.nades[k] -= n; name = NADES[k].name; if (P.nadeEquip === k && P.nades[k] <= 0) unequipNade(); }
+  else if (kind === 'armor') { if (P.shieldMax <= 0) return; n = 1; name = ARMOR_NAMES[P.shieldMax] || 'Armor'; dropFloor('armor', P.shieldMax, 1); P.shieldMax = 0; P.shield = 0; toast('ทิ้ง ' + name, 1.2); sfx.pickup('item'); return; }
+  if (n <= 0) return;
+  dropFloor(kind, k, n);
+  toast('ทิ้ง ' + name + ' ×' + n, 1.2); sfx.pickup(kind === 'ammo' ? 'ammo' : 'item');
+}
+const bagDrag = { key: null, src: null, on: false, x0: 0, y0: 0, ghost: null, suppress: false };
+function bagDragEnd() {
+  if (bagDrag.ghost) bagDrag.ghost.remove();
+  if (bagDrag.src) bagDrag.src.classList.remove('dragging');
+  for (const e of document.querySelectorAll('.bslot.dropok')) e.classList.remove('dropok');
+  $('bag').classList.remove('dropout');
+  bagDrag.key = null; bagDrag.src = null; bagDrag.on = false; bagDrag.ghost = null;
+}
+$('bag').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || e.target.closest('button')) return;
+  const d = e.target.closest('[data-drag]'); if (!d) return;
+  bagDrag.key = d.dataset.drag; bagDrag.src = d; bagDrag.x0 = e.clientX; bagDrag.y0 = e.clientY; bagDrag.on = false;
+});
+window.addEventListener('pointermove', (e) => {
+  if (!bagDrag.key) return;
+  if (!bagDrag.on) {
+    if (Math.hypot(e.clientX - bagDrag.x0, e.clientY - bagDrag.y0) < 6) return;
+    bagDrag.on = true; bagDrag.src.classList.add('dragging');
+    const g = bagDrag.ghost = document.createElement('div'); g.className = 'bghost';
+    const img = bagDrag.src.querySelector('img'); g.innerHTML = img ? '<img src="' + img.src + '">' : '<b>' + (bagDrag.src.querySelector('b') || {}).textContent + '</b>';
+    document.body.appendChild(g);
+  }
+  bagDrag.ghost.style.left = e.clientX + 'px'; bagDrag.ghost.style.top = e.clientY + 'px';
+  const t = document.elementFromPoint(e.clientX, e.clientY);
+  const out = !t || !t.closest('#bag .win');
+  $('bag').classList.toggle('dropout', out);
+  bagDrag.ghost.classList.toggle('out', out);
+  for (const el of document.querySelectorAll('.bslot[data-slot]')) el.classList.toggle('dropok', !out && bagDrag.key.startsWith('gun:') && t.closest('.bslot') === el && el !== bagDrag.src);
+});
+window.addEventListener('pointerup', (e) => {
+  if (!bagDrag.key) return;
+  const key = bagDrag.key, was = bagDrag.on;
+  bagDragEnd();
+  if (!was || !P || !P.bagOpen) return;
+  bagDrag.suppress = true; setTimeout(() => { bagDrag.suppress = false; }, 0);
+  const t = document.elementFromPoint(e.clientX, e.clientY);
+  if (!t || !t.closest('#bag .win')) dropFromBag(key, e.shiftKey);
+  else if (key.startsWith('gun:')) { const sl = t.closest('[data-slot]'); if (sl) swapGuns(+key.slice(4), +sl.dataset.slot); }
+  renderBag();
+});
 function openBag() {
   if (!P || (P.state !== 'alive' && P.state !== 'knocked')) return;
   P.bagOpen = true; renderBag(); $('bag').style.display = 'flex'; sfx.bag();
@@ -1667,20 +1733,65 @@ function openBag() {
 }
 function closeBag() {
   if (!P) return;
-  P.bagOpen = false; $('bag').style.display = 'none'; sfx.bag();
+  P.bagOpen = false; $('bag').style.display = 'none'; sfx.bag(); bagDragEnd();
   if (state === 'playing') lockPointer();
 }
+let ICONS = null;
+function gunIconModel(id) {
+  const def = WEAPONS[id], g = new THREE.Group(), ac = new THREE.Color(AMMO[def.ammo].color);
+  const mats = {
+    body: new THREE.MeshLambertMaterial({ color: def.color }), dark: new THREE.MeshLambertMaterial({ color: 0x2a2d33 }),
+    acc: new THREE.MeshLambertMaterial({ color: ac, emissive: ac, emissiveIntensity: 0.35 }), glow: new THREE.MeshBasicMaterial({ color: ac.clone().lerp(new THREE.Color(0xffffff), 0.35) }),
+    steel: new THREE.MeshLambertMaterial({ color: 0x9aa4b0 }),
+  };
+  for (const [kind, a, x, y, z, rx, ry, rz, m] of gunParts(id).parts) { const o = new THREE.Mesh(partGeo(kind, a), mats[m] || mats.body); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); }
+  return g;
+}
+function buildIcons() {
+  ICONS = {};
+  const W = 200, H = 120;
+  let r;
+  try { r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); } catch (e) { return; }
+  r.setPixelRatio(1); r.setSize(W, H, false); r.setClearColor(0x000000, 0);
+  const sc = new THREE.Scene();
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x3a4250, 2.4); sc.add(hemi);
+  const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(2, 3, 4); sc.add(dl);
+  const cam = new THREE.PerspectiveCamera(24, W / H, 0.01, 100);
+  const hf = 2 * Math.atan(Math.tan(12 * DEG) * W / H);
+  const shot = (key, obj, gun) => {
+    const pivot = new THREE.Group(); pivot.add(obj); sc.add(pivot);
+    if (gun) pivot.rotation.set(0.12, -Math.PI / 2, 0); else pivot.rotation.set(0.5, -0.65, 0);
+    hemi.intensity = gun ? 4.2 : 2.4; dl.intensity = gun ? 3.2 : 2.2;
+    pivot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(pivot), c = box.getCenter(new V3()), sz = box.getSize(new V3());
+    pivot.position.sub(c);
+    const d = Math.max(sz.y / 2 / Math.tan(12 * DEG), sz.x / 2 / Math.tan(hf / 2)) * (gun ? 1.02 : 0.92) + sz.z / 2;
+    cam.position.set(0, 0, d); cam.lookAt(0, 0, 0);
+    r.render(sc, cam); ICONS[key] = r.domElement.toDataURL('image/png');
+    sc.remove(pivot);
+  };
+  for (const id of Object.keys(WEAPONS)) if (id !== 'fists') shot('gun:' + id, gunIconModel(id), true);
+  for (const k of Object.keys(AMMO)) shot('ammo:' + k, Items.itemMesh('ammo', k, 1));
+  for (const k of Object.keys(ITEMS)) shot('heal:' + k, Items.itemMesh('heal', k, 1));
+  for (const k of Object.keys(NADES)) shot('nade:' + k, Items.itemMesh('nade', k, 1));
+  for (const k of Object.keys(SHIELD_COLORS)) shot('armor:' + k, Items.itemMesh('armor', +k, 1));
+  r.dispose(); r.forceContextLoss();
+}
+const ico = (k) => (ICONS && ICONS[k]) ? '<img class="bico" draggable="false" src="' + ICONS[k] + '">' : '';
 function renderBag() {
+  if (!ICONS) buildIcons();
   const ws = [0, 1].map((i) => {
     const w = P.weapons[i];
-    if (!w) return '<div class="bslot empty"><span class="bk">' + (i + 1) + '</span><b>ว่าง</b><small>หาปืนบนพื้นแล้วกด E</small></div>';
+    if (!w) return '<div class="bslot empty" data-slot="' + i + '"><span class="bk">' + (i + 1) + '</span><b>ว่าง</b><small>หาปืนบนพื้นแล้วกด E</small></div>';
     const a = AMMO[w.def.ammo];
-    return '<div class="bslot ' + (P.cur === i ? 'on' : '') + '"><span class="bk">' + (i + 1) + '</span><b>' + w.def.name + '</b><small>' + w.def.cls + ' · ' + a.name + '</small><div class="bm">' + w.mag + ' / ' + w.def.mag + ' <span style="color:' + a.color + '">(' + P.ammo[w.def.ammo] + ')</span></div><button data-drop="' + i + '">ทิ้งปืน</button></div>';
+    return '<div class="bslot drag ' + (P.cur === i ? 'on' : '') + '" data-slot="' + i + '" data-drag="gun:' + i + '"><span class="bk">' + (i + 1) + '</span>' + ico('gun:' + w.def.id) + '<b>' + w.def.name + '</b><small>' + w.def.cls + ' · ' + a.name + '</small><div class="bm">' + w.mag + ' / ' + w.def.mag + ' <span style="color:' + a.color + '">(' + P.ammo[w.def.ammo] + ')</span></div><button data-drop="' + i + '">ทิ้งปืน</button></div>';
   }).join('') + '<div class="bslot ' + (P.cur === 2 ? 'on' : '') + '"><span class="bk">3</span><b>✊ หมัด</b><small>Melee · 30 dmg</small></div>';
   $('bagWeapons').innerHTML = ws;
-  $('bagAmmo').innerHTML = Object.entries(AMMO).map(([k, a]) => '<div class="bcell"><i style="background:' + a.color + '"></i><b>' + P.ammo[k] + '</b><small>' + a.name + '</small><em>max ' + a.cap + '</em></div>').join('');
-  $('bagHeals').innerHTML = Object.entries(ITEMS).map(([k, it]) => '<div class="bcell use" data-use="' + k + '"><i style="background:' + it.color + '"></i><b>' + P.inv[k] + '</b><small>' + it.name + '</small><em>' + (it.hp ? '+' + it.hp + ' HP' : '+' + it.sh + ' Shield') + ' · ' + it.dur + 's</em></div>').join('');
-  $('bagArmor').innerHTML = '<div class="bcell" style="width:220px"><i style="background:' + SHIELD_COLORS[P.shieldMax] + '"></i><b>' + Math.ceil(P.shield) + '/' + P.shieldMax + '</b><small>Evo Armor ' + EVO[P.evoLvl].name + ' · ' + (P.shieldMax / 25) + ' ขีด</small><em>' + (P.evoLvl < 2 ? 'ทำดาเมจอีก ' + Math.ceil(EVO[P.evoLvl].need - P.evo) + ' เพื่ออัปเกรด' : 'ระดับสูงสุดแล้ว') + '</em></div>';
+  const dg = (n, k) => n > 0 ? ' drag" data-drag="' + k + '"' : ' none"';
+  $('bagAmmo').innerHTML = Object.entries(AMMO).map(([k, a]) => '<div class="bcell' + dg(P.ammo[k], 'ammo:' + k) + '>' + ico('ammo:' + k) + '<i style="background:' + a.color + '"></i><b>' + P.ammo[k] + '</b><small>' + a.name + '</small><em>max ' + a.cap + '</em></div>').join('');
+  $('bagHeals').innerHTML = Object.entries(ITEMS).map(([k, it]) => '<div class="bcell use' + dg(P.inv[k], 'heal:' + k) + ' data-use="' + k + '">' + ico('heal:' + k) + '<i style="background:' + it.color + '"></i><b>' + P.inv[k] + '</b><small>' + it.name + '</small><em>' + (it.hp ? '+' + it.hp + ' HP' : '+' + it.sh + ' Shield') + ' · ' + it.dur + 's</em></div>').join('');
+  $('bagNades').innerHTML = Object.entries(NADES).map(([k, nd]) => '<div class="bcell' + dg(P.nades[k], 'nade:' + k) + '>' + ico('nade:' + k) + '<i style="background:' + nd.color + '"></i><b>' + P.nades[k] + '</b><small>' + nd.name + '</small><em>max ' + nd.max + '</em></div>').join('');
+  $('bagArmor').innerHTML = '<div class="bcell' + dg(P.shieldMax, 'armor:' + P.shieldMax) + ' style="width:220px">' + (P.shieldMax > 0 ? ico('armor:' + P.shieldMax) : '') + '<i style="background:' + (SHIELD_COLORS[P.shieldMax] || '#555') + '"></i><b>' + Math.ceil(P.shield) + '/' + P.shieldMax + '</b><small>Evo Armor ' + EVO[P.evoLvl].name + ' · ' + (P.shieldMax / 25) + ' ขีด</small><em>' + (P.evoLvl < 2 ? 'ทำดาเมจอีก ' + Math.ceil(EVO[P.evoLvl].need - P.evo) + ' เพื่ออัปเกรด' : 'ระดับสูงสุดแล้ว') + '</em></div>';
 }
 
 // =====================================================================
@@ -2516,6 +2627,11 @@ function onNet(m) {
     case 'credit':
       if (m.to === myId || m.to === undefined) creditLocal(m.kind);
       else if (mode === 'host' && net) net.send({ t: 'credit', to: m.to, kind: m.kind });
+      break;
+    case 'fd':
+      if (!match) break;
+      if (!floorById.has(m.id)) addFloorItem(m.k, m.key, m.n, m.p[0], m.p[1], m.p[2], m.mag, m.id);
+      if (mode === 'host' && m.from !== undefined && net) net.send(m);
       break;
     case 'pk':
       removeFloorItem(m.id);
@@ -3653,6 +3769,7 @@ $('btnAgain').onclick = () => { if (mode === 'solo') startMatch({ diff: loadout.
 $('btnOverMenu').onclick = () => { const online = mode !== 'solo'; quitToMenu(); if (online) openOnline(); };
 $('bag').addEventListener('mousedown', (e) => {
   if (!P) return;
+  if (bagDrag.suppress) return;
   const d = e.target.closest('[data-drop]'); if (d) { dropWeapon(+d.dataset.drop); renderBag(); return; }
   const u = e.target.closest('[data-use]'); if (u) { startHeal(u.dataset.use); renderBag(); }
 });
@@ -3864,6 +3981,25 @@ if (process.env.DZT_TEST) {
           setTimeout(() => { console.log('HF release 4 -> heal=' + (P.heal && P.heal.id) + ' wheel=' + wheel.open); }, 1450);
         }
         if (sc === 'wheel') setTimeout(() => { pressed.KeyG = true; keys.KeyG = true; setTimeout(() => { mouse.dx = 60; }, 400); }, 200);
+        if (sc === 'bag') setTimeout(() => {
+          P.weapons[1] = makeWeapon('kestrel'); P.ammo.light = 80; P.ammo.sniper = 12; P.shieldMax = 75; P.shield = 60; openBag();
+          if (process.env.DZT_BAGTEST === 'drag') setTimeout(() => {
+            const ctr = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+            const pe = (type, el, x, y) => (el || window).dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true }));
+            const drag = (from, x2, y2) => { const [x, y] = ctr(from); pe('pointerdown', from, x, y); pe('pointermove', null, x + 20, y + 5); pe('pointermove', null, x2, y2); pe('pointerup', null, x2, y2); };
+            const s0 = document.querySelector('[data-slot="0"]'), s1 = document.querySelector('[data-slot="1"]');
+            drag(s0, ...ctr(s1));
+            const sw = P.weapons[0].def.id + '/' + P.weapons[1].def.id;
+            const n0 = floorItems.length; drag(document.querySelector('[data-drag="ammo:light"]'), 30, 30);
+            drag(document.querySelector('[data-drag="heal:syringe"]'), ...ctr(document.querySelector('[data-drag="heal:medkit"]')));
+            console.log('DRAG swapped=' + sw + ' light=' + P.ammo.light + ' dropped=' + (floorItems.length - n0) + ' syringe=' + P.inv.syringe + ' healing=' + !!P.heal + ' bagOpen=' + P.bagOpen);
+          }, 800);
+          if (process.env.DZT_BAGTEST) setTimeout(() => {
+            const w0 = P.weapons[0].def.id, n0 = floorItems.length; swapGuns(0, 1); const sw = P.weapons[0].def.id + '/' + P.weapons[1].def.id + ' cur=' + P.cur;
+            dropFromBag('ammo:light', true); dropFromBag('nade:frag', false); dropFromBag('heal:medkit', true); dropFromBag('armor:75', false); dropFromBag('gun:1', false); renderBag();
+            console.log('BAG was0=' + w0 + ' swapped=' + sw + ' light=' + P.ammo.light + ' frag=' + P.nades.frag + ' medkit=' + P.inv.medkit + ' armor=' + P.shieldMax + ' w1=' + (P.weapons[1] && P.weapons[1].def.id) + ' floorAdded=' + (floorItems.length - n0) + ' icons=' + Object.keys(ICONS || {}).length + ' imgs=' + document.querySelectorAll('#bag img.bico').length);
+          }, 800);
+        }, 300);
         if (sc.startsWith('heal-')) setTimeout(() => { startHeal(sc.slice(5)); if (process.env.DZT_HEALT) setInterval(() => { if (P.heal) P.heal.t = +process.env.DZT_HEALT * P.heal.dur; }, 5); }, 100);
         if (sc === 'flow') {
           setTimeout(() => { pressed.KeyG = true; keys.KeyG = true; }, 200);
