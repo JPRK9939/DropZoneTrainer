@@ -2087,8 +2087,16 @@ function openBag() {
 }
 function closeBag() {
   if (!P) return;
-  P.bagOpen = false; $('bag').style.display = 'none'; sfx.bag(); bagDragEnd();
-  if (state === 'playing') lockPointer();
+  P.bagOpen = false; $('bag').style.display = 'none'; sfx.bag(); bagDragEnd(); bagDrag.suppress = false;
+  mouse.l = mouse.r = false; mouse.lp = false; mouse.dx = mouse.dy = 0;          // nothing stays held from inside the bag
+  if (state === 'playing') relockSoon();
+}
+// re-grab the mouse after a window closes; Chromium can refuse a lock right after one was released,
+// so retry a few times while the key press still counts as a user gesture (then 'click to control' shows)
+function relockSoon() {
+  lockPointer(); let n = 0;
+  const again = () => { if (locked || state !== 'playing' || (P && P.bagOpen) || BM.open || ++n > 4) return; lockPointer(); setTimeout(again, 250); };
+  setTimeout(again, 250);
 }
 let ICONS = null;
 function gunIconModel(id) {
@@ -3337,7 +3345,7 @@ function openBigMap() {
   if (document.pointerLockElement) document.exitPointerLock();
   sfx.ui('click'); drawBigMap();
 }
-function closeBigMap() { if (!BM.open) return; BM.open = false; $('bigmap').style.display = 'none'; if (state === 'playing') lockPointer(); }
+function closeBigMap() { if (!BM.open) return; BM.open = false; $('bigmap').style.display = 'none'; mouse.l = mouse.r = false; if (state === 'playing') relockSoon(); }
 function drawBigMap() {
   if (!BM.open) return;
   const cv = $('bigmapCv'), W = cv.width = innerWidth, H = cv.height = innerHeight, g = cv.getContext('2d');
@@ -4290,6 +4298,7 @@ $('btnAgain').onclick = () => { if (mode === 'solo') startMatch({ diff: loadout.
 $('btnOverMenu').onclick = () => { const online = mode !== 'solo'; quitToMenu(); if (online) openOnline(); };
 $('bag').addEventListener('mousedown', (e) => {
   if (!P) return;
+  if (e.target === $('bag') && e.button === 0 && !bagDrag.key) { closeBag(); return; }   // click the dark backdrop = close
   if (bagDrag.suppress) return;
   const d = e.target.closest('[data-drop]'); if (d) { dropWeapon(+d.dataset.drop); renderBag(); return; }
   const u = e.target.closest('[data-use]'); if (u) { startHeal(u.dataset.use); renderBag(); }
@@ -4297,6 +4306,7 @@ $('bag').addEventListener('mousedown', (e) => {
 
 showScreen('mainMenu');
 requestAnimationFrame(loop);
+$('clickLock').addEventListener('mousedown', () => { if (state === 'playing' && !(P && P.bagOpen)) lockPointer(); });
 setInterval(() => { const e = $('clickLock'); if (e) e.style.display = (state === 'playing' && !locked) ? 'block' : 'none'; }, 200);
 // ---- automated self-test (DZT_TEST=1)
 if (process.env.DZT_TEST) {
@@ -4505,6 +4515,15 @@ if (process.env.DZT_TEST) {
   }, 6500);
   if (process.env.DZT_PICK) setTimeout(() => { const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(0, 0.3), camera); const hits = rc.intersectObjects(scene.children, true).filter((h) => !(h.object.geometry && h.object.geometry.parameters && h.object.geometry.parameters.radius > 500)).slice(0, 4); console.log('PICK ' + hits.map((h) => h.object.type + ':' + (h.object.geometry && h.object.geometry.type) + ' d=' + h.distance.toFixed(0) + ' col=' + (h.object.material && h.object.material.color && h.object.material.color.getHexString()) + ' op=' + (h.object.material && h.object.material.opacity) + ' tr=' + (h.object.material && h.object.material.transparent) + ' pos=' + h.object.position.toArray().map((v) => v.toFixed(0)).join(',') + ' sc=' + h.object.scale.toArray().map((v) => v.toFixed(0)).join(',') + ' vis=' + h.object.visible).join(' || ')); }, 3300);
   if (process.env.DZT_RINGEND) { setTimeout(() => { const out = {}; for (let sd = 1; sd <= 40; sd++) { initRing(sd * 7919); out[ring.endName] = (out[ring.endName] || 0) + 1; } const lp = world.lava[0]; P.pos.set(lp[0], 0.05, lp[1]); P.state = 'alive'; P.onGround = true; P.hp = 100; P.spawnProtect = 0; match.time = 10; const hp0 = P.hp; setTimeout(() => { console.log('RINGEND ' + JSON.stringify(out) + ' lavaHP ' + hp0 + '->' + Math.round(P.hp) + ' spawns=' + world.spawns.length + ' lava=' + world.lava.length); ipcRenderer.send('quit'); }, 2600); }, 1500); return; }
+  if (process.env.DZT_REAL) { window.__dbg = () => console.log('REAL state=' + state + ' locked=' + locked + ' bag=' + (P && P.bagOpen) + ' screen=' + visibleScreen() + ' clickLock=' + $('clickLock').style.display + ' yaw=' + P.yaw.toFixed(2) + ' t=' + now.toFixed(1) + ' frame=' + renderer.info.render.frame + ' ctxLost=' + renderer.getContext().isContextLost() + ' hp=' + Math.round(P.hp) + ' heal=' + !!P.heal + ' pos=' + P.pos.x.toFixed(1)); canvas.addEventListener('webglcontextlost', () => console.log('REALERR context lost')); setTimeout(() => { P.state = 'alive'; P.onGround = true; P.pos.copy(randomSpawn()); P.vel.set(0, 0, 0); P.spawnProtect = now + 999; P.weapons[0] = makeWeapon('vanguard'); P.weapons[1] = makeWeapon('sniper'); P.cur = 0; P.fists.model.group.visible = false; P.weapons[0].model.group.visible = true; P.inv.medkit = 2; P.inv.cell = 3; P.ammo.heavy = 60; P.hp = 50; P.shieldMax = 2; P.shield = 10; }, 2000); window.addEventListener('error', (e) => console.log('REALERR ' + e.message)); return; }
+  if (process.env.DZT_BAGI) {
+    const key = (code) => dispatchEvent(new KeyboardEvent('keydown', { code, key: code }));
+    let f0 = 0; const fr = () => { f0++; requestAnimationFrame(fr); }; requestAnimationFrame(fr);
+    setTimeout(() => { P.state = 'alive'; P.onGround = true; P.pos.copy(randomSpawn()); key('KeyI'); console.log('BAGI open=' + P.bagOpen + ' state=' + state); }, 3000);
+    setTimeout(() => { dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyI' })); key(process.env.DZT_BAGI === 'esc' ? 'Escape' : 'KeyI'); console.log('BAGI closed=' + !P.bagOpen + ' state=' + state + ' screen=' + visibleScreen()); f0 = 0; }, 4000);
+    setTimeout(() => { console.log('BAGI after: frames1s=' + f0 + ' state=' + state + ' locked=' + locked + ' screen=' + visibleScreen() + ' match.t=' + (match && match.time.toFixed(1))); ipcRenderer.send('quit'); }, 5000);
+    return;
+  }
   if (process.env.DZT_PUNCH) {
     let b, b0;
     setTimeout(() => {

@@ -17,6 +17,18 @@ function createWindow() {
   win.loadFile('index.html');
   if (process.env.DZT_TEST) win.webContents.on('console-message', (e, level, msg) => process.stdout.write(String(e.message || msg) + '\n'));
   if (process.env.DZT_SHOT) setTimeout(() => win.webContents.capturePage().then((img) => require('fs').writeFileSync(process.env.DZT_SHOT, img.toPNG())), +(process.env.DZT_SHOT_AT || 9000));
+  // test: trusted input sequence, e.g. DZT_REAL='3000:click,4000:I,5000:I,6000:log'
+  if (process.env.DZT_REAL) for (const step of process.env.DZT_REAL.split(',')) {
+    const [t, a] = step.split(':'); setTimeout(() => {
+      const wc = win.webContents;
+      if (a === 'click') { wc.sendInputEvent({ type: 'mouseDown', x: 800, y: 450, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: 800, y: 450, button: 'left', clickCount: 1 }); }
+      else if (a === 'log') wc.executeJavaScript('window.__dbg && window.__dbg()');
+      else if (a === 'quit') app.quit();
+      else if (a === 'shot') wc.capturePage().then((img) => require('fs').writeFileSync(process.env.DZT_SHOT2, img.toPNG()));
+      else if (/^(move|down|up)@/.test(a)) { const [k, x, y] = a.split('@'); wc.sendInputEvent({ type: k === 'move' ? 'mouseMove' : k === 'down' ? 'mouseDown' : 'mouseUp', x: +x, y: +y, button: 'left', clickCount: 1 }); }
+      else { wc.sendInputEvent({ type: 'keyDown', keyCode: a }); wc.sendInputEvent({ type: 'keyUp', keyCode: a }); }
+    }, +t);
+  }
   if (process.argv.includes('--dev')) win.webContents.openDevTools({ mode: 'detach' });
 }
 ipcMain.on('toggle-fullscreen', () => { if (win) win.setFullScreen(!win.isFullScreen()); });

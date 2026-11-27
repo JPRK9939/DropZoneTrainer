@@ -445,7 +445,7 @@ input[type=color] { width: 48px; height: 30px; padding: 0; background: none; bor
 #drone { position: absolute; left: 24px; bottom: 210px; color: var(--ok); font-weight: 600; }
 #speed { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font: 12px var(--mono); color: var(--muted); }
 #fps { position: fixed; left: 8px; top: 6px; z-index: 30; font: 11px var(--mono); color: var(--ok); text-shadow: 0 0 2px #000; }
-#clickLock { position: absolute; left: 50%; top: 45%; transform: translateX(-50%); display: none; padding: 10px 18px; font-weight: 600; background: rgba(6,10,15,0.85); border-left: 2px solid var(--accent); }
+#clickLock { pointer-events: auto; cursor: pointer; position: absolute; left: 50%; top: 45%; transform: translateX(-50%); display: none; padding: 10px 18px; font-weight: 600; background: rgba(6,10,15,0.85); border-left: 2px solid var(--accent); }
 </style>
 </head>
 <body>
